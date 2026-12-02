@@ -107,14 +107,22 @@ func BuildArgs(o Options) []string {
 		"-s", strconv.Itoa(o.Width) + "x" + strconv.Itoa(o.Height),
 		"-r", strconv.Itoa(o.FPS),
 		"-i", "pipe:0",
-		"-i", o.AudioPath,
+		"-i", absPath(o.AudioPath),
 		"-map", "0:v:0", "-map", "1:a:0",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p",
 		"-c:a", "aac",
 		"-movflags", "+faststart",
 		"-f", "mp4",
-		o.OutPath,
+		absPath(o.OutPath),
 	}
+}
+
+// absPath は "-" 始まりのパスが ffmpeg にオプションと解釈されないよう絶対パスにする。
+func absPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // FindFFmpeg は PATH から ffmpeg を探す。無ければインストール方法を含む ErrFFmpegNotFound を返す。
@@ -216,15 +224,17 @@ func (s *Session) removeOutput() {
 }
 
 func (s *Session) stderrDetail() string {
+	// 実行中は stderr のコピー goroutine が書き込むので、終了を確認してから読む。
+	// 書き込みの失敗直後は終了処理中のことがあるので、少しだけ待つ。
+	select {
+	case <-s.done:
+	case <-time.After(500 * time.Millisecond):
+		return ""
+	}
 	if s.stderr.Len() == 0 {
 		return ""
 	}
-	select {
-	case <-s.done:
-		return ": " + strings.TrimSpace(s.stderr.String())
-	default:
-		return ""
-	}
+	return ": " + strings.TrimSpace(s.stderr.String())
 }
 
 // limitedWriter は先頭 max バイトだけ保持する（ffmpeg の出力で肥大しないように）。

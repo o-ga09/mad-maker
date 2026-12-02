@@ -191,3 +191,11 @@ func (g *Game) drawExportOverlay(screen *ebiten.Image) {
 	lines := strings.Count(text, "\n") + 1
 	ebitenutil.DebugPrintAt(screen, text, (b.Dx()-width*charW)/2, (b.Dy()-lines*lineH)/2)
 }
+
+// Close は書き出し中なら中止して途中のファイルを削除する。アプリの終了時に呼ぶ。
+func (g *Game) Close() {
+	if g.job != nil {
+		g.job.sess.Abort()
+		g.job = nil
+	}
+}

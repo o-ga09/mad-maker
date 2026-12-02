@@ -17,17 +17,17 @@ func TestBuildArgs(t *testing.T) {
 	args := BuildArgs(o)
 	for _, want := range [][]string{
 		{"-f", "rawvideo"}, {"-pix_fmt", "rgba"}, {"-s", "1280x720"}, {"-r", "30"},
-		{"-i", "pipe:0"}, {"-i", "in/song.mp3"}, {"-c:v", "libx264"}, {"-c:a", "aac"},
+		{"-i", "pipe:0"}, {"-i", absPath("in/song.mp3")}, {"-c:v", "libx264"}, {"-c:a", "aac"},
 	} {
 		if !containsSeq(args, want) {
 			t.Errorf("引数に %v がありません: %v", want, args)
 		}
 	}
-	if args[len(args)-1] != "out/song_mad.mp4" {
+	if args[len(args)-1] != absPath("out/song_mad.mp4") {
 		t.Errorf("最後の引数が保存先ではありません: %v", args)
 	}
 	// 映像（pipe:0）が先、音声が後の入力になる。
-	if slices.Index(args, "pipe:0") > slices.Index(args, "in/song.mp3") {
+	if slices.Index(args, "pipe:0") > slices.Index(args, absPath("in/song.mp3")) {
 		t.Errorf("入力の順序が違います: %v", args)
 	}
 }
@@ -265,4 +265,14 @@ func TestRealFFmpeg(t *testing.T) {
 func runCmd(name string, args ...string) (string, error) {
 	out, err := exec.Command(name, args...).CombinedOutput() //nolint:gosec // テストで PATH 上の ffmpeg を呼ぶ
 	return string(out), err
+}
+
+func TestBuildArgsDashPrefixedPath(t *testing.T) {
+	args := BuildArgs(DefaultOptions("-a.mp3", "-out.mp4"))
+	if last := args[len(args)-1]; !filepath.IsAbs(last) {
+		t.Errorf("保存先が絶対パスではありません: %q", last)
+	}
+	if slices.Contains(args, "-out.mp4") || slices.Contains(args, "-a.mp3") {
+		t.Errorf("'-' 始まりのパスがそのまま渡されています: %v", args)
+	}
 }

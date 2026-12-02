@@ -272,6 +272,7 @@ func (g *Game) Update() error {
 		}
 	}
 	if g.state.QuitRequested() {
+		g.Close()
 		return ebiten.Termination
 	}
 	return nil

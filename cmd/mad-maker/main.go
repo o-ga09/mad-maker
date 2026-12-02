@@ -51,6 +51,7 @@ func run() error {
 	ebiten.SetWindowSize(app.WindowWidth, app.WindowHeight)
 	ebiten.SetWindowTitle(app.WindowTitle)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	defer game.Close() // ウィンドウを閉じたときも、書き出し中なら中止して途中のファイルを消す
 	if err := ebiten.RunGame(game); err != nil {
 		return fmt.Errorf("アプリの実行に失敗: %w", err)
 	}
