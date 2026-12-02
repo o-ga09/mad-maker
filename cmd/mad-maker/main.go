@@ -2,7 +2,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"github.com/o-ga09/mad-maker/internal/app"
 	"github.com/o-ga09/mad-maker/internal/beat"
 	"github.com/o-ga09/mad-maker/internal/media"
-	"github.com/o-ga09/mad-maker/internal/timeline"
 )
 
 func main() {
@@ -25,20 +23,26 @@ func main() {
 }
 
 func run() error {
-	imagesDir := flag.String("images", "", "画像フォルダ")
-	audioPath := flag.String("audio", "", "音楽ファイル（mp3 / wav）")
-	bpmFlag := flag.Float64("bpm", 0, "BPM（省略時は自動検出）。指定するとオフセットは 0")
-	beatsPerSwitch := flag.Int("switch", 1, "何拍ごとに画像を切り替えるか")
+	imagesDir := flag.String("images", "", "画像フォルダ（省略時はウィンドウへドロップ）")
+	audioPath := flag.String("audio", "", "音楽ファイル（mp3 / wav。省略時はウィンドウへドロップ）")
+	bpmFlag := flag.Float64("bpm", 0, "BPM（省略時は自動検出）。指定すると BPM は手動指定になる")
+	beatsPerSwitch := flag.Int("switch", 1, "何拍ごとに画像を切り替えるか（1 / 2 / 4）")
 	flag.Parse()
-	if *imagesDir == "" || *audioPath == "" {
-		return errors.New("使い方: mad-maker -images <フォルダ> -audio <ファイル> [-bpm <数値>]")
+	if !app.ValidBeatsPerSwitch(*beatsPerSwitch) {
+		return fmt.Errorf("-switch は 1 / 2 / 4 のいずれかを指定してください: %d", *beatsPerSwitch)
+	}
+	if *bpmFlag > 0 && !app.ValidBPM(*bpmFlag) {
+		return fmt.Errorf("-bpm は %.0f〜%.0f の範囲で指定してください: %v", app.MinBPM, app.MaxBPM, *bpmFlag)
 	}
 
-	cfg, err := load(*imagesDir, *audioPath, *bpmFlag, *beatsPerSwitch)
-	if err != nil {
-		return err
-	}
-	game, err := app.NewGame(cfg)
+	// audio.Context は 1 プロセスに 1 つしか作れないので、読み込みをまたいで使い回す。
+	actx := audio.NewContext(media.SampleRate48000)
+	game, err := app.NewGame(app.Options{
+		Loader: func(imagesDir, audioPath string) (*app.Material, error) {
+			return load(actx, imagesDir, audioPath)
+		},
+		Init: app.StateInit{ImagesDir: *imagesDir, AudioPath: *audioPath, BPM: *bpmFlag, BeatsPerSwitch: *beatsPerSwitch},
+	})
 	if err != nil {
 		return fmt.Errorf("アプリの初期化に失敗: %w", err)
 	}
@@ -51,14 +55,14 @@ func run() error {
 	return nil
 }
 
-// load は素材を読み込み、プレビューに必要な設定を組み立てる。
-func load(imagesDir, audioPath string, bpm float64, beatsPerSwitch int) (app.Config, error) {
+// load は素材を読み込み、プレビューに必要な素材を組み立てる。BPM の自動検出に失敗してもエラーにはしない。
+func load(actx *audio.Context, imagesDir, audioPath string) (*app.Material, error) {
 	imgs, err := media.LoadImages(imagesDir)
 	if err != nil {
-		return app.Config{}, fmt.Errorf("画像の読み込みに失敗: %w", err)
+		return nil, fmt.Errorf("画像の読み込みに失敗: %w", err)
 	}
 	if len(imgs) == 0 {
-		return app.Config{}, fmt.Errorf("画像がありません: %s", imagesDir)
+		return nil, fmt.Errorf("画像がありません: %s: %w", imagesDir, media.ErrNoImages)
 	}
 	images := make([]*ebiten.Image, len(imgs))
 	for i, img := range imgs {
@@ -67,35 +71,18 @@ func load(imagesDir, audioPath string, bpm float64, beatsPerSwitch int) (app.Con
 
 	a, err := media.DecodeAudio(audioPath, media.SampleRate48000)
 	if err != nil {
-		return app.Config{}, fmt.Errorf("音楽の読み込みに失敗: %w", err)
+		return nil, fmt.Errorf("音楽の読み込みに失敗: %w", err)
 	}
-
-	var offset time.Duration
-	if bpm <= 0 {
-		bpm, offset, err = detect(a)
-		if err != nil {
-			return app.Config{}, err
-		}
-	}
-	if _, err := beat.Interval(bpm); err != nil {
-		return app.Config{}, fmt.Errorf("-bpm が不正です: %w", err)
-	}
-
-	dur := a.Duration()
-	tl, err := timeline.New(timeline.Params{
-		BPM: bpm, Offset: offset, Duration: dur,
-		ImageCount: len(images), BeatsPerSwitch: beatsPerSwitch,
-	})
-	if err != nil {
-		return app.Config{}, fmt.Errorf("タイムラインの作成に失敗: %w", err)
-	}
-
-	player := audio.NewContext(a.SampleRate).NewPlayerFromBytes(a.PCM)
-	return app.Config{Images: images, Player: player, Timeline: tl, BPM: bpm, Offset: offset, Duration: dur}, nil
+	return &app.Material{
+		Images:   images,
+		Player:   actx.NewPlayerFromBytes(a.PCM),
+		Duration: a.Duration(),
+		Detect:   detect(a),
+	}, nil
 }
 
 // detect は音楽から BPM とオフセットを検出する。MonoSamples は float32、DetectBPM は float64 なので変換する。
-func detect(a *media.Audio) (bpm float64, offset time.Duration, err error) {
+func detect(a *media.Audio) app.DetectResult {
 	mono := a.MonoSamples()
 	samples := make([]float64, len(mono))
 	for i, v := range mono {
@@ -103,7 +90,7 @@ func detect(a *media.Audio) (bpm float64, offset time.Duration, err error) {
 	}
 	bpm, sec, err := beat.DetectBPM(samples, a.SampleRate)
 	if err != nil {
-		return 0, 0, fmt.Errorf("BPM を検出できませんでした。-bpm で指定してください: %w", err)
+		return app.DetectResult{Err: err.Error()}
 	}
-	return bpm, time.Duration(sec * float64(time.Second)), nil
+	return app.DetectResult{Detected: true, BPM: bpm, Offset: time.Duration(sec * float64(time.Second))}
 }
