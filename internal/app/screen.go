@@ -55,4 +55,4 @@ func ScreenText(s *State) string {
 }
 
 // ControlsText はプレビュー中の操作の説明。
-const ControlsText = "Space: play/pause  Left/Right: seek  B: BPM mode  Up/Down: BPM (Shift: 0.1)  S: interval  Drop: reload"
+const ControlsText = "Space: play/pause  Left/Right: seek  B: BPM mode  Up/Down: BPM (Shift: 0.1)  S: interval  E: export mp4  Drop: reload"
