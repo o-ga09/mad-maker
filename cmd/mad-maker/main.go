@@ -27,6 +27,7 @@ func run() error {
 	audioPath := flag.String("audio", "", "音楽ファイル（mp3 / wav。省略時はウィンドウへドロップ）")
 	bpmFlag := flag.Float64("bpm", 0, "BPM（省略時は自動検出）。指定すると BPM は手動指定になる")
 	beatsPerSwitch := flag.Int("switch", 1, "何拍ごとに画像を切り替えるか（1 / 2 / 4）")
+	outPath := flag.String("out", "", "mp4 の書き出し先（省略時は音楽ファイルと同じフォルダの <音楽ファイル名>_mad.mp4）")
 	flag.Parse()
 	if !app.ValidBeatsPerSwitch(*beatsPerSwitch) {
 		return fmt.Errorf("-switch は 1 / 2 / 4 のいずれかを指定してください: %d", *beatsPerSwitch)
@@ -41,7 +42,8 @@ func run() error {
 		Loader: func(imagesDir, audioPath string) (*app.Material, error) {
 			return load(actx, imagesDir, audioPath)
 		},
-		Init: app.StateInit{ImagesDir: *imagesDir, AudioPath: *audioPath, BPM: *bpmFlag, BeatsPerSwitch: *beatsPerSwitch},
+		OutPath: *outPath,
+		Init:    app.StateInit{ImagesDir: *imagesDir, AudioPath: *audioPath, BPM: *bpmFlag, BeatsPerSwitch: *beatsPerSwitch},
 	})
 	if err != nil {
 		return fmt.Errorf("アプリの初期化に失敗: %w", err)

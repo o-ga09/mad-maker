@@ -41,8 +41,9 @@ type Loader func(imagesDir, audioPath string) (*Material, error)
 
 // Options は NewGame の入力。
 type Options struct {
-	Loader Loader
-	Init   StateInit
+	Loader  Loader
+	Init    StateInit
+	OutPath string // 書き出し先（-out）。空なら音楽ファイルと同じフォルダ
 }
 
 type loadResult struct {
@@ -64,9 +65,12 @@ type Game struct {
 
 	footer string // 設定・操作説明。設定が変わったときだけ作り直す
 
-	white   *ebiten.Image
-	op      ebiten.DrawImageOptions
-	flashOp ebiten.DrawImageOptions
+	rend *renderer
+
+	outPath   string
+	flow      ExportFlow
+	job       *exportJob // 書き出し中だけ
+	exportMsg string     // 書き出しの結果（成功・失敗）
 }
 
 // NewGame は Game を生成する。画像フォルダと音楽ファイルが指定されていれば読み込みを始める。
@@ -74,13 +78,12 @@ func NewGame(opts Options) (*Game, error) {
 	if opts.Loader == nil {
 		return nil, errors.New("Loader が必要です")
 	}
-	white := ebiten.NewImage(1, 1)
-	white.Fill(color.White)
 	g := &Game{
-		state:  NewState(opts.Init),
-		loader: opts.Loader,
-		result: make(chan loadResult, 1),
-		white:  white,
+		state:   NewState(opts.Init),
+		loader:  opts.Loader,
+		result:  make(chan loadResult, 1),
+		rend:    newRenderer(),
+		outPath: opts.OutPath,
 	}
 	if g.state.Phase() == PhaseLoading {
 		g.startLoad()
@@ -248,13 +251,20 @@ func (g *Game) handleSettingsKeys() {
 	}
 }
 
-// Update は毎フレームの入力処理を行う。Esc で終了、Space で再生 / 一時停止、← / → で 5 秒移動。
-// ファイルのドロップで素材を読み込み直す。
+// Update は毎フレームの入力処理を行う。Esc で終了、Space で再生 / 一時停止、← / → で 5 秒移動、
+// E で mp4 を書き出す。ファイルのドロップで素材を読み込み直す。
+// 書き出しの確認中・書き出し中の Esc はアプリを終了せず、確認のキャンセル・書き出しの中止になる。
 func (g *Game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		g.state.RequestQuit()
+		if g.flow.Active() {
+			g.applyExportAction(g.flow.Cancel())
+		} else {
+			g.state.RequestQuit()
+		}
 	}
-	g.handleDrops()
+	if !g.flow.Active() {
+		g.handleDrops()
+	}
 	g.pollLoad()
 	if g.state.Phase() == PhasePreview {
 		if err := g.updatePreview(); err != nil {
@@ -268,6 +278,14 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) updatePreview() error {
+	if g.flow.Active() {
+		g.updateExport()
+		return nil
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyE) {
+		g.requestExport()
+		return nil
+	}
 	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
 		if err := g.togglePlay(); err != nil {
 			return err
@@ -298,8 +316,8 @@ func (g *Game) updatePreview() error {
 // Draw は状態に応じた画面を描く。プレビューでは再生位置に応じた画像とエフェクトを描く。
 // 毎フレームのデコードや確保は行わない。
 func (g *Game) Draw(screen *ebiten.Image) {
-	screen.Fill(color.Black)
 	if g.state.Phase() != PhasePreview || g.mat == nil {
+		screen.Fill(color.Black)
 		ebitenutil.DebugPrint(screen, ScreenText(&g.state))
 		return
 	}
@@ -307,28 +325,17 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	bpm, offset := g.state.Params()
 	f, err := FrameAt(g.tl, bpm, offset, g.mat.Duration, pos)
 	if err != nil {
+		screen.Fill(color.Black)
 		ebitenutil.DebugPrint(screen, err.Error())
 		return
 	}
-	img := g.mat.Images[f.ImageIndex]
-	sb, ib := screen.Bounds(), img.Bounds()
-	sw, sh := float64(sb.Dx()), float64(sb.Dy())
-	iw, ih := float64(ib.Dx()), float64(ib.Dy())
-	tr := ImageTransform(iw, ih, FitRect(iw, ih, sw, sh), f.Effect.Zoom, f.Effect.ShakeX, f.Effect.ShakeY)
-	g.op.GeoM.Reset()
-	g.op.GeoM.Scale(tr.ScaleX, tr.ScaleY)
-	g.op.GeoM.Translate(tr.TX, tr.TY)
-	g.op.Filter = ebiten.FilterLinear
-	screen.DrawImage(img, &g.op)
-
-	if a := f.Effect.FlashAlpha; a > 0 {
-		g.flashOp.GeoM.Reset()
-		g.flashOp.GeoM.Scale(sw, sh)
-		g.flashOp.ColorScale.Reset()
-		g.flashOp.ColorScale.ScaleAlpha(float32(a))
-		screen.DrawImage(g.white, &g.flashOp)
+	g.rend.draw(screen, g.mat.Images[f.ImageIndex], f.Effect)
+	text := HUDText(pos, bpm, f.Beat) + "\n" + g.footer
+	if g.exportMsg != "" {
+		text += "\n" + g.exportMsg
 	}
-	ebitenutil.DebugPrint(screen, HUDText(pos, bpm, f.Beat)+"\n"+g.footer)
+	ebitenutil.DebugPrint(screen, text)
+	g.drawExportOverlay(screen)
 }
 
 // Layout は論理画面サイズを外側のサイズに合わせる。
