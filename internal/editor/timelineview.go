@@ -109,8 +109,9 @@ func Peaks(samples []float32, channels, sampleRate, perSecond int) []float32 {
 		return nil
 	}
 	frames := len(samples) / channels
-	per := max(sampleRate/perSecond, 1) // 1 バケットのフレーム数
-	out := make([]float32, (frames+per-1)/per)
+	// バケットはフレーム番号から時刻で決める（b = frame × perSecond / sampleRate）。sampleRate が perSecond で割り切れなくても、
+	// PeakRange が前提とする「ちょうど 1 秒あたり perSecond 個」の時間軸とずれない。
+	out := make([]float32, (int64(frames)*int64(perSecond)+int64(sampleRate)-1)/int64(sampleRate))
 	for i := 0; i < frames*channels; i++ {
 		v := samples[i]
 		if v < 0 {
@@ -119,7 +120,7 @@ func Peaks(samples []float32, channels, sampleRate, perSecond int) []float32 {
 		if v > 1 {
 			v = 1
 		}
-		b := i / channels / per
+		b := int(int64(i/channels) * int64(perSecond) / int64(sampleRate))
 		if v > out[b] {
 			out[b] = v
 		}
@@ -133,9 +134,10 @@ func PeakRange(peaks []float32, perSecond int, a, b time.Duration) float32 {
 	if perSecond < 1 || b <= a || len(peaks) == 0 {
 		return 0
 	}
-	i0 := max(int(a.Seconds()*float64(perSecond)), 0)
-	i1 := int(b.Seconds()*float64(perSecond) + 0.999999)
-	i1 = min(i1, len(peaks))
+	// 整数で計算する（浮動小数点の丸めで、境目がちょうど 1 つずれないように）。
+	ps, sec := int64(perSecond), int64(time.Second)
+	i0 := int(max(int64(a)*ps/sec, 0))
+	i1 := int(min((int64(b)*ps+sec-1)/sec, int64(len(peaks))))
 	var m float32
 	for i := i0; i < i1; i++ {
 		m = max(m, peaks[i])

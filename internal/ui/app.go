@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/o-ga09/mad-maker/internal/editor"
+	"github.com/o-ga09/mad-maker/internal/export"
 	"github.com/o-ga09/mad-maker/internal/media"
 	"github.com/o-ga09/mad-maker/internal/timeline"
 )
@@ -34,6 +35,12 @@ type Config struct {
 	CountImages func(dir string) (int, error)
 	// OnLoad は素材が揃って読み込みを始めるときに呼ばれる。読み込みの実装は後続の Issue。
 	OnLoad func(imagesDir, audioPath string)
+	// OutPath は書き出し先（-out）。空なら音楽ファイルと同じフォルダの <音楽ファイル名>_mad.mp4（9.1）。
+	OutPath string
+	// FindFFmpeg・StartExport・FileExists は書き出しの外部との接点。既定は export.FindFFmpeg・export.Start・os.Stat。
+	FindFFmpeg  func() (string, error)
+	StartExport func(export.Options) (ExportSession, error)
+	FileExists  func(path string) (bool, error)
 	// NewTransport は音楽の再生を作る。既定は audio.Player。テストでは時刻を差し替えられる偽物を入れる。
 	NewTransport func(*media.Audio) Transport
 	// Load は素材を読み込んで解析する。既定は DefaultLoad。別 goroutine から呼ばれる。
@@ -56,6 +63,15 @@ func (c *Config) fillDefaults() {
 				Filters: []mygo.FileFilter{{Name: "音楽", Extensions: []string{"mp3", "wav"}}},
 			})
 		}
+	}
+	if c.FindFFmpeg == nil {
+		c.FindFFmpeg = export.FindFFmpeg
+	}
+	if c.StartExport == nil {
+		c.StartExport = func(o export.Options) (ExportSession, error) { return export.Start(o) }
+	}
+	if c.FileExists == nil {
+		c.FileExists = fileExists
 	}
 	if c.Load == nil {
 		c.Load = DefaultLoad
@@ -107,7 +123,17 @@ type model struct {
 	cur       editor.Frame // 今の位置の画像とエフェクト（setPos で 1 回だけ計算する）
 	curOK     bool
 
-	timelineEl    ui.Element
+	timelineEl ui.Element
+
+	flow          editor.ExportFlow // 書き出しの状態遷移（D-06）
+	job           *exportJob
+	exportGen     int    // 今の書き出しの世代。キャンセルした書き出しの結果を捨てるのに使う
+	exportDest    string // 保存先
+	exportResult  string // 完了・失敗の表示（空なら出さない）
+	exportOK      bool
+	exportRev     *ui.Signal[int] // ダイアログを作り直す印
+	exportDone    *ui.Signal[int] // 書き出したフレーム数
+	exportTotal   *ui.Signal[int]
 	tlRev         *ui.Signal[int] // タイムラインのクリップ・記号を作り直す印（BPM・間隔・エフェクトの変更）
 	clips         []editor.Clip   // タイムラインのクリップの作業用の配列（確保を避けて使い回す）
 	progress      Progress
@@ -122,6 +148,7 @@ func newModel(cfg Config) *model {
 		m.effectOn[k] = ui.NewSignal(true)
 	}
 	m.tlRev = ui.NewSignal(0)
+	m.exportRev, m.exportDone, m.exportTotal = ui.NewSignal(0), ui.NewSignal(0), ui.NewSignal(0)
 	m.pos, m.playing = ui.NewSignal(time.Duration(0)), ui.NewSignal(false)
 	m.countImages()
 	return m
@@ -154,6 +181,7 @@ func (m *model) begin(ctx *ui.Context) {
 
 // close は読み込み中の goroutine に中止を伝える。
 func (m *model) close() {
+	m.abortExport()
 	m.releasePlayback()
 	m.loadGen++
 	if m.cancelLoading != nil {
@@ -164,6 +192,9 @@ func (m *model) close() {
 
 // drop はドロップされたパスを種類に分けて状態機械へ渡す。
 func (m *model) drop(paths []string) {
+	if m.exportActive() {
+		return
+	}
 	items := make([]editor.DropItem, 0, len(paths))
 	for _, p := range paths {
 		info, err := os.Stat(p)
@@ -246,6 +277,9 @@ func (m *model) pickImages() { m.pickWith(m.cfg.PickImagesDir, editor.DropImages
 func (m *model) pickAudio()  { m.pickWith(m.cfg.PickAudioFile, editor.DropAudio) }
 
 func (m *model) pickWith(pick func() (string, bool), kind editor.DropKind) {
+	if m.exportActive() {
+		return
+	}
 	if m.state.Phase() == editor.PhaseLoading {
 		return
 	}
@@ -290,13 +324,14 @@ func newRoot(cfg Config) (view func(), m *model) {
 	return func() {
 		m.begin(ui.Current())
 		ui.Shortcut(0, ui.KeyEscape, func() {
-			if m.cfg.Modal != nil && m.cfg.Modal() {
+			if m.escape() || (m.cfg.Modal != nil && m.cfg.Modal()) {
 				return
 			}
 			m.cfg.Quit()
 		})
 		m.bindKeys()
 		m.bindEffects()
+		m.bindExportKeys()
 		ui.Column().Style(pageStyle).OnFileDrop(m.drop).Children(func() {
 			Header(HeaderOptions{Material: m.materialName, Actions: m.headerActions})
 			ui.Dynamic(func() {
@@ -312,6 +347,7 @@ func newRoot(cfg Config) (view func(), m *model) {
 					m.editorScreen()
 				}
 			})
+			m.exportOverlay()
 		})
 	}, m
 }

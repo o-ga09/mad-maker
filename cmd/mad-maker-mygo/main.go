@@ -20,5 +20,5 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return ui.Run(ui.Config{Init: args.StateInit()})
+	return ui.Run(ui.Config{Init: args.StateInit(), OutPath: args.OutPath})
 }

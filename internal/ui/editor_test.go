@@ -94,9 +94,6 @@ func TestEditorHeader(t *testing.T) {
 			t.Errorf("%q のボタンがない", label)
 		}
 	}
-	if err := h.tt.Click(exportButton); err == nil && len(h.tt.OpenedURLs()) > 0 {
-		t.Error("書き出しのボタンは無効のはず")
-	}
 	// 「素材を入れ替え」は画像フォルダの選択ダイアログを開く。
 	other, _ := materials(t, 2)
 	h.set(other, "")
