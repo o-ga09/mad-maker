@@ -7,6 +7,7 @@
 
 - mad-maker：画像と音楽を入れると、ビートに合わせて切り替わる MAD 動画を作るアプリ
 - MVP：Go + MyGo（`github.com/egoist/mygo`）のデスクトップアプリ。方針は `docs/adr/0002-ui-mygo.md`、画面デザインは `docs/design/README.md`
+- 移行中：現行の UI は Ebitengine（`internal/app`）のままで、MyGo への移行は #35〜#48 で進める。`internal/app` は移行完了後（#45）に削除するまで残す。上の記述は移行後の目標
 - 次の段階：WebAssembly でブラウザ版
 - ライセンス：All Rights Reserved（外部コードの貼り付け・ライセンス不明なアセットの追加は禁止）
 

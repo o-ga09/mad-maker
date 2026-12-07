@@ -3,7 +3,7 @@
 mad-maker のデスクトップアプリの画面デザイン。UI は MyGo で実装する（[ADR 0002](../adr/0002-ui-mygo.md)）。画面の構成と状態の対応は [仕様 8.6](../requirements/03-specification.md#86-画面) に書く。
 
 - デザイン（正）：<https://claude.ai/artifact/RbXjbRkw9apw5o1aR7Kky8>（TaviNikkiy デザインシステム、ダーク）
-- デザインと仕様が食い違うときは、Issue の完了条件を優先し、このドキュメントか仕様を直す PR を出す。
+- デザインと仕様が食い違うときは、[仕様](../requirements/03-specification.md)を優先し、このドキュメントか仕様を直す PR を出す。
 
 ## 4 画面
 
