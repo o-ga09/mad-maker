@@ -18,10 +18,11 @@ import (
 	"github.com/o-ga09/mad-maker/internal/media"
 )
 
-// exportMaterial は書き出しのテスト用：色の違う 4 枚の画像と、1 秒（30 フレーム）の音楽。
-func exportMaterial() *Material {
+// exportMaterial は書き出しのテスト用：色の違う 4 枚の画像と、samples サンプル（44100Hz）の音楽。
+// 1280×720 の描画は -race では遅いので、最後まで書き出すテストは短く（0.2 秒 = 6 フレーム）、1 フレームずつ進めるテストは 1 秒（30 フレーム）にする。
+func exportMaterial(samples int) *Material {
 	m := previewMaterial()
-	m.Audio = &media.Audio{Samples: make([]float32, 44100), Channels: 1, SampleRate: 44100}
+	m.Audio = &media.Audio{Samples: make([]float32, samples), Channels: 1, SampleRate: 44100}
 	return m
 }
 
@@ -30,7 +31,9 @@ func exportMaterial() *Material {
 func newExportEditorWith(t *testing.T, destExists bool, gate chan struct{}, mod func(*Config)) *harness {
 	t.Helper()
 	dir, audio := materials(t, 1)
-	l := newLoader(func(context.Context, int, func(Progress)) (*Material, error) { return exportMaterial(), nil })
+	l := newLoader(func(context.Context, int, func(Progress)) (*Material, error) {
+		return exportMaterial(map[bool]int{true: 44100, false: 8820}[gate != nil]), nil
+	})
 	h := &harness{asked: make(chan struct{}, 8), tr: &fakeTransport{}, exp: &fakeExport{gate: gate}, destExists: destExists}
 	cfg := Config{
 		Init: editor.StateInit{ImagesDir: dir, AudioPath: audio}, Quit: func() { h.quits++ }, Load: l.Load,
@@ -117,7 +120,7 @@ func TestExportConfirmAnswers(t *testing.T) {
 			h.tt.Key(0, ui.KeyE)
 			h.tt.Key(0, key)
 			waitFor(t, h, func() bool { return h.has("result-dialog") })
-			if h.exp.written() != 30 || !h.exp.finished {
+			if h.exp.written() != exportFrames || !h.exp.finished {
 				t.Errorf("書き出し: frames=%d finished=%v", h.exp.written(), h.exp.finished)
 			}
 			if !h.tt.HasText(resultOKTitle) {
@@ -130,7 +133,7 @@ func TestExportConfirmAnswers(t *testing.T) {
 		h.tt.Key(0, ui.KeyE)
 		h.click(t, confirmOverwrite)
 		waitFor(t, h, func() bool { return h.has("result-dialog") })
-		if h.exp.written() != 30 {
+		if h.exp.written() != exportFrames {
 			t.Errorf("frames = %d", h.exp.written())
 		}
 	})
@@ -146,6 +149,9 @@ func TestExportWithoutExistingFileStartsAtOnce(t *testing.T) {
 	h.tt.Key(0, ui.KeyEscape) // 後始末
 	h.tt.Frame()
 }
+
+// exportFrames は 0.2 秒・30fps の書き出しのフレーム数。
+const exportFrames = 6
 
 var progressRe = regexp.MustCompile(`^\d+ / 30 フレーム（\d+%）$`)
 
