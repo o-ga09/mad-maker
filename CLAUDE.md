@@ -37,7 +37,7 @@ CI では次のセキュリティ検査も走る（`.github/workflows/security.y
 
 - Go の標準的なスタイル（Effective Go / Go Code Review Comments）に従う。
 - エラーは握りつぶさない。`fmt.Errorf("...: %w", err)` で文脈を付けて返す。
-- 描画・音声などの MyGo 依存は `internal/ui` に閉じ込め、ビート検出・タイムライン計算・画面の状態遷移などのロジックは MyGo 抜きでテストできるようにする（ADR 0002）。
+- 描画・音声などの MyGo 依存は `internal/ui` に閉じ込め、ビート検出・タイムライン計算・画面の状態遷移などのロジックは MyGo 抜きでテストできるようにする（ADR 0002）。移行が終わるまでは現行の `internal/app`（Ebitengine）に MyGo の依存を入れない。MyGo の画面は `internal/ui` に新規で書く。
 - テストはテーブル駆動を基本とする。振る舞いを追加・変更するときは、先に失敗するテストを書く（TDD）。
 - 1 PR = 1 Issue。Issue の「対象範囲」に書かれていないファイルは変更しない。
 
