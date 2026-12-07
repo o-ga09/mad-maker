@@ -47,7 +47,7 @@ jobs:
 
       # MyGo は純 Go（cgo なし）なので、Linux 上から macOS・Windows 向けにもビルドできる。
       # ビルドが通ることだけを確かめる（実機での起動は確かめない）。
-      - name: Cross build (cgo disabled)
+      - name: Cross build and vet (cgo disabled)
         if: steps.detect.outputs.go == 'true'
         env:
           CGO_ENABLED: "0"
@@ -55,6 +55,8 @@ jobs:
           for target in darwin/arm64 darwin/amd64 windows/amd64 windows/arm64 linux/arm64; do
             echo "::group::$target"
             GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./...
+            # vet は、そのターゲットの GOOS でしかコンパイルされないファイル（*_windows.go など）の型検査にもなる。
+            GOOS="${target%/*}" GOARCH="${target#*/}" go vet ./...
             echo "::endgroup::"
           done
 
