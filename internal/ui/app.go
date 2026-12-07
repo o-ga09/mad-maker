@@ -2,15 +2,12 @@
 package ui
 
 import (
-	"time"
-
 	"context"
 	"errors"
 	"log"
 	"os"
 	"path/filepath"
-
-	"github.com/o-ga09/mad-maker/internal/timeline"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -18,6 +15,7 @@ import (
 
 	"github.com/o-ga09/mad-maker/internal/editor"
 	"github.com/o-ga09/mad-maker/internal/media"
+	"github.com/o-ga09/mad-maker/internal/timeline"
 )
 
 // Config は画面の外から差し込むもの。nil のものは既定の動作になる。テストでは差し替える。
@@ -99,15 +97,19 @@ type model struct {
 	current      int                               // 表示中の画像の番号（0 始まり）。プレビューの Issue が更新する
 	effectOn     [effectKindCount]*ui.Signal[bool] // エフェクトのスイッチ（添字は effect.Kind）。状態機械へ反映する
 
-	tr            Transport // 音楽の再生。読み込みの完了時に 1 回だけ作る
-	tl            *timeline.Timeline
-	frames        []*ui.Bitmap // 全解像度の画像（Material.Images を使う）。読み込みの完了時に 1 回だけ作る
-	pos           *ui.Signal[time.Duration]
-	playing       *ui.Signal[bool]
-	ended         bool // 曲の終わりまで再生し終えた
-	previewEl     ui.Element
-	cur           editor.Frame // 今の位置の画像とエフェクト（setPos で 1 回だけ計算する）
-	curOK         bool
+	tr        Transport // 音楽の再生。読み込みの完了時に 1 回だけ作る
+	tl        *timeline.Timeline
+	frames    []*ui.Bitmap // 全解像度の画像（Material.Images を使う）。読み込みの完了時に 1 回だけ作る
+	pos       *ui.Signal[time.Duration]
+	playing   *ui.Signal[bool]
+	ended     bool // 曲の終わりまで再生し終えた
+	previewEl ui.Element
+	cur       editor.Frame // 今の位置の画像とエフェクト（setPos で 1 回だけ計算する）
+	curOK     bool
+
+	timelineEl    ui.Element
+	tlRev         *ui.Signal[int] // タイムラインのクリップ・記号を作り直す印（BPM・間隔・エフェクトの変更）
+	clips         []editor.Clip   // タイムラインのクリップの作業用の配列（確保を避けて使い回す）
 	progress      Progress
 	loadGen       int // 今の読み込みの世代。古い読み込みの結果を捨てるのに使う
 	cancelLoading context.CancelFunc
@@ -119,6 +121,7 @@ func newModel(cfg Config) *model {
 	for k := range m.effectOn {
 		m.effectOn[k] = ui.NewSignal(true)
 	}
+	m.tlRev = ui.NewSignal(0)
 	m.pos, m.playing = ui.NewSignal(time.Duration(0)), ui.NewSignal(false)
 	m.countImages()
 	return m

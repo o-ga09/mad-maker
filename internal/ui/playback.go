@@ -68,10 +68,16 @@ func (m *model) seekBy(delta time.Duration) {
 	if m.tr == nil || m.state.Phase() != editor.PhasePreview {
 		return
 	}
-	target, atEnd := editor.SeekTarget(m.tr.Position(), delta, m.duration())
+	target, _ := editor.SeekTarget(m.tr.Position(), delta, m.duration())
+	m.seekTo(target)
+}
+
+// seekTo は target（0〜曲の長さ）へ移る。曲の終わりに達したら停止する（D-04）。タイムラインのクリック / ドラッグ（D-10）もここを通る。
+func (m *model) seekTo(target time.Duration) {
+	target = min(max(target, 0), m.duration())
 	m.tr.Seek(target)
 	m.setPos(target)
-	if atEnd {
+	if target >= m.duration() {
 		m.tr.Pause()
 		m.finishPlayback()
 	} else {

@@ -77,6 +77,7 @@ func (m *model) bindEffects() {
 		ui.Effect(func() {
 			if m.state.SetEffectEnabled(e.Kind, sig.Get()) {
 				m.refreshFrame()
+				m.tlRev.Update(func(n int) int { return n + 1 })
 				m.repaintPreview()
 				m.changed()
 			}
