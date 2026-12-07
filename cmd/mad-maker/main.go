@@ -72,14 +72,14 @@ func load(actx *audio.Context, imagesDir, audioPath string) (*app.Material, erro
 		images[i] = ebiten.NewImageFromImage(img)
 	}
 
-	a, err := media.DecodeAudio(audioPath, media.SampleRate48000)
+	a, err := media.DecodeAudio(audioPath)
 	if err != nil {
 		return nil, fmt.Errorf("音楽の読み込みに失敗: %w", err)
 	}
 	return &app.Material{
 		Images:   images,
 		Sources:  imgs,
-		Player:   actx.NewPlayerFromBytes(a.PCM),
+		Player:   actx.NewPlayerFromBytes(a.PCM(media.SampleRate48000)),
 		Duration: a.Duration(),
 		Detect:   detect(a),
 	}, nil
