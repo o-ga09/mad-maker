@@ -117,7 +117,6 @@ func TestPreviewSeekAndEnd(t *testing.T) {
 		t.Errorf("曲の終わり: pos=%v playing=%v %q", h.tr.Position(), h.tr.Playing(), h.tt.Texts())
 	}
 	// 終わりまで来たあとに再生すると先頭から（ループはしない）。
-	h.click(t, "preview-stage") // ボタンにフォーカスが残っていると Space はそのボタンを押す
 	h.tt.Key(0, ui.KeySpace)
 	if h.tr.Position() != 0 || !h.tr.Playing() {
 		t.Errorf("終わりから再生すると先頭から: pos=%v playing=%v", h.tr.Position(), h.tr.Playing())
@@ -296,5 +295,24 @@ func TestRootRebuildDoesNotDoubleBind(t *testing.T) {
 	}
 	if l.count() != 1 {
 		t.Errorf("読み込みは 1 回だけ: %d", l.count())
+	}
+}
+
+// ボタンをクリックしたあとも、Space は再生 / 一時停止になる（フォーカスがボタンに残らない。7.3）。
+func TestSpaceAfterButtonClick(t *testing.T) {
+	h := newEditor(t, previewMaterial())
+	for _, label := range []string{forwardLabel, backLabel, "BPM を上げる", modeManualLabel, "interval-2"} {
+		h.click(t, label)
+		h.tt.Frame()
+		before := h.tr.Position()
+		wasPlaying := h.tr.Playing()
+		h.tt.Key(0, ui.KeySpace)
+		h.tt.Frame()
+		if h.tr.Playing() == wasPlaying {
+			t.Errorf("%q をクリックしたあと Space で再生 / 一時停止が切り替わらない", label)
+		}
+		if h.tr.Position() != before {
+			t.Errorf("%q をクリックしたあと Space がボタンを押した: %v → %v", label, before, h.tr.Position())
+		}
 	}
 }

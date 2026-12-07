@@ -141,3 +141,9 @@ var (
 	ColorWhite = s.Hex("#ffffff")
 	ColorBlack = s.Hex("#000000")
 )
+
+// プレビューの HUD（画像に重なる文字）の背景と文字の色。明るい画像の上でも文字のコントラストを 4.5:1 以上に保つ。
+var (
+	ColorHUDBackground = ColorBlack.Alpha(0.6)
+	ColorHUDText       = s.Hex("#f0f0f0")
+)

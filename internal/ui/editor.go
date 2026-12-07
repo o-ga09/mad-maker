@@ -13,18 +13,17 @@ import (
 
 // 編集画面の文言。
 const (
-	modeAutoLabel      = "自動検出"
-	modeManualLabel    = "手動指定"
-	replaceButton      = "素材を入れ替え"
-	exportButton       = "mp4 を書き出す（E）"
-	bpmSection         = "BPM"
-	offsetSection      = "最初の拍の位置"
-	intervalSection    = "切り替え間隔"
-	effectsSection     = "エフェクト"
-	materialSection    = "素材"
-	timelinePlaceholer = "タイムライン"
-	dropZoneText       = "ここにドロップして差し替え（クリックで音楽を選ぶ）"
-	shiftHint          = "↑↓ ±1 · Shift ±0.1"
+	modeAutoLabel   = "自動検出"
+	modeManualLabel = "手動指定"
+	replaceButton   = "素材を入れ替え"
+	exportButton    = "mp4 を書き出す（E）"
+	bpmSection      = "BPM"
+	offsetSection   = "最初の拍の位置"
+	intervalSection = "切り替え間隔"
+	effectsSection  = "エフェクト"
+	materialSection = "素材"
+	dropZoneText    = "ここにドロップして差し替え（クリックで音楽を選ぶ）"
+	shiftHint       = "↑↓ ±1 · Shift ±0.1"
 )
 
 // effectNames はエフェクトのスイッチの並びと名前（色はデザインのエフェクトの色）。
@@ -106,9 +105,7 @@ func (m *model) editorScreen() {
 			m.previewPane()
 			m.settingsPanel()
 		})
-		ui.Column().Label("timeline-panel").Style(timelinePanel).Children(func() {
-			ui.Text(timelinePlaceholer).Style(mutedText)
-		})
+		m.timelinePanel()
 	})
 }
 
@@ -220,14 +217,14 @@ func (m *model) segment(label, text string, on bool, click func()) ui.Element {
 	if on {
 		st, fg = segmentOn, ColorOnAccent
 	}
-	return ui.ButtonBase().Label(label).Style(st).OnClick(click).Children(func() {
+	return ui.ButtonBase().Label(label).Style(st).OnClick(m.act(click)).Children(func() {
 		ui.Text(text).Style(s.TextColor(fg), s.FontSize(FontSizeBody))
 	})
 }
 
 // stepButtonView は ± のボタン。アイコンだけなので Label（読み上げ用）を付ける。
 func (m *model) stepButtonView(label, glyph string, enabled bool, click func()) {
-	ui.ButtonBase().Label(label).Style(stepButton).Disabled(!enabled).OnClick(click).Children(func() {
+	ui.ButtonBase().Label(label).Style(stepButton).Disabled(!enabled).OnClick(m.act(click)).Children(func() {
 		ui.Text(glyph).Style(s.FontSize(FontSizeTitle), s.TextColor(ColorText))
 	})
 }

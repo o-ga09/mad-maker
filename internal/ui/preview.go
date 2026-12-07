@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/o-ga09/mad-maker/internal/editor"
+	"github.com/o-ga09/mad-maker/internal/effect"
 	"github.com/o-ga09/mad-maker/internal/media"
 	"github.com/o-ga09/mad-maker/internal/timeline"
 )
@@ -43,10 +44,10 @@ const (
 
 var (
 	stageStyle  = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-	hudStyle    = s.Of(s.Position(s.Absolute), s.Top(SpaceM), s.Left(SpaceM), s.Gap(2))
+	hudStyle    = s.Of(s.Position(s.Absolute), s.Top(SpaceM), s.Left(SpaceM), s.Gap(2), s.Padding(SpaceXS, SpaceS), s.Radius(RadiusCardMin/2), s.Background(ColorHUDBackground))
 	hudClock    = s.Of(s.Font(FontFamilyMono), s.FontSize(FontSizeBody), s.FontWeight(WeightBold), s.TextColor(ColorText))
-	hudSub      = s.Of(s.Font(FontFamilyMono), s.FontSize(FontSizeSmall), s.TextColor(ColorTextMuted))
-	imageInfo   = s.Of(s.Position(s.Absolute), s.Bottom(SpaceM), s.Right(SpaceM), s.Font(FontFamilyMono), s.FontSize(FontSizeSmall), s.TextColor(ColorTextMuted))
+	hudSub      = s.Of(s.Font(FontFamilyMono), s.FontSize(FontSizeSmall), s.TextColor(ColorHUDText))
+	imageInfo   = s.Of(s.Position(s.Absolute), s.Bottom(SpaceM), s.Right(SpaceM), s.Padding(SpaceXS, SpaceS), s.Radius(RadiusCardMin/2), s.Background(ColorHUDBackground), s.Font(FontFamilyMono), s.FontSize(FontSizeSmall), s.TextColor(ColorHUDText))
 	controlsRow = s.Of(s.Width(s.Fill), s.Gap(SpaceM), s.Align(s.Center), s.Justify(s.Center), s.Padding(SpaceS, 0, 0, 0))
 	timeText    = s.Of(s.Font(FontFamilyMono), s.FontSize(FontSizeBody), s.TextColor(ColorTextMuted), s.Width(72))
 	skipButton  = s.Of(
@@ -62,7 +63,7 @@ var (
 // previewPane は編集画面の中央：再生位置などの HUD を重ねたプレビューと、下の操作列。
 func (m *model) previewPane() {
 	ui.Column().Label("preview-panel").Style(previewPanel, s.Align(s.Stretch), s.Justify(s.Start), s.Gap(SpaceS)).Children(func() {
-		ui.Box().Label("preview-stage").Ref(&m.previewEl).Style(stageStyle).Draw(m.drawPreview).Children(func() {
+		ui.Box().Label("preview-stage").Ref(&m.previewEl).Focusable().FocusRing(false).Style(stageStyle).Draw(m.drawPreview).Children(func() {
 			ui.Column().Style(hudStyle).Children(func() {
 				ui.Text(func() string { return m.clockText() }).Label("hud-clock").Style(hudClock)
 				ui.Text(func() string { return m.hudSubText() }).Label("hud-beat").Style(hudSub)
@@ -83,7 +84,7 @@ func (m *model) controls() {
 				return pauseLabel
 			}
 			return playLabel
-		}).Style(playButton).OnClick(m.togglePlay).Children(func() {
+		}).Style(playButton).OnClick(m.act(m.togglePlay)).Children(func() {
 			ui.Text(func() string {
 				if m.playing.Get() {
 					return "⏸"
@@ -97,9 +98,23 @@ func (m *model) controls() {
 }
 
 func (m *model) skip(label, text string, delta time.Duration) {
-	ui.ButtonBase().Label(label).Style(skipButton).OnClick(func() { m.seekBy(delta) }).Children(func() {
+	ui.ButtonBase().Label(label).Style(skipButton).OnClick(m.act(func() { m.seekBy(delta) })).Children(func() {
 		ui.Text(text).Style(s.FontSize(FontSizeBody), s.TextColor(ColorText), s.Font(FontFamilyMono))
 	})
+}
+
+// act はボタンのクリックハンドラを包む：処理のあと、キーボードのフォーカスをプレビュー（ステージ）へ戻す。
+// フォーカスがボタンに残ると、Space が再生 / 一時停止ではなくそのボタンを押してしまうため（7.3）。
+func (m *model) act(fn func()) func() {
+	return func() {
+		fn()
+		m.focusStage()
+	}
+}
+
+// focusStage はフォーカスをプレビューのステージへ移す。画面が作り直されることがあるので、次の処理で今のステージを取り直す。
+func (m *model) focusStage() {
+	m.ctx.Post(func() { m.previewEl.Focus() })
 }
 
 // duration は曲の長さ。読み込み前は 0。
@@ -174,6 +189,7 @@ func (m *model) rebuildTimeline() error {
 		return fmt.Errorf("タイムラインの作成に失敗: %w", err)
 	}
 	m.tl = tl
+	m.tlRev.Update(func(n int) int { return n + 1 })
 	m.refreshFrame()
 	m.repaintPreview()
 	return nil
@@ -196,17 +212,22 @@ func (m *model) drawPreview(p *ui.Painter, r ui.Rect) {
 	if !m.curOK || f.ImageIndex >= len(m.frames) {
 		return
 	}
+	paintFrame(p, r, m.frames[f.ImageIndex], f.Effect)
+}
+
+// paintFrame は枠 r の中の 16:9 の領域に、画像 bm とエフェクト e を描く。書き出しの render.Renderer.Draw と同じ計算
+// （FitRect と ImageTransform）で、1280×720 の論理サイズで描いて枠に合わせる（NFR-02）。
+func paintFrame(p *ui.Painter, r ui.Rect, bm *ui.Bitmap, e effect.State) {
 	box := editor.FitRect(frameW, frameH, float64(r.W), float64(r.H))
 	k := float32(box.W / frameW)
 	origin := ui.Rect{X: r.X + float32(box.X), Y: r.Y + float32(box.Y), W: float32(box.W), H: float32(box.H)}
-	bm := m.frames[f.ImageIndex]
 	iw, ih := bm.Size()
-	tr := editor.ImageTransform(float64(iw), float64(ih), editor.FitRect(float64(iw), float64(ih), frameW, frameH), f.Effect.Zoom, f.Effect.ShakeX, f.Effect.ShakeY)
+	tr := editor.ImageTransform(float64(iw), float64(ih), editor.FitRect(float64(iw), float64(ih), frameW, frameH), e.Zoom, e.ShakeX, e.ShakeY)
 	p.Clip(origin, 0, func() {
 		p.Transform(ui.Scaling(float32(tr.ScaleX)*k, float32(tr.ScaleY)*k).Then(ui.Translation(origin.X+float32(tr.TX)*k, origin.Y+float32(tr.TY)*k)), func() {
 			p.Image(bm, ui.Rect{W: float32(iw), H: float32(ih)}, ui.FillBox)
 		})
-		if a := f.Effect.FlashAlpha; a > 0 {
+		if a := e.FlashAlpha; a > 0 {
 			p.Fill(origin, ColorWhite.Alpha(float32(a)), 0)
 		}
 	})
