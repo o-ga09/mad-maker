@@ -9,16 +9,15 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-}
-
-func run() error {
 	args, err := ui.ParseArgs(os.Args[1:], os.Stderr)
-	if err != nil {
-		return err
+	if err == nil {
+		err = ui.Run(ui.Config{Init: args.StateInit(), OutPath: args.OutPath})
 	}
-	return ui.Run(ui.Config{Init: args.StateInit(), OutPath: args.OutPath})
+	if err != nil {
+		code, show := ui.ExitCode(err)
+		if show {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(code)
+	}
 }

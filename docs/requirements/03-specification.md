@@ -5,7 +5,7 @@ Issue に書かれていなかった振る舞いのうち、オーナーが決�
 
 ## 1. 全体構成
 
-UI は MyGo（[ADR 0002](../adr/0002-ui-mygo.md)）。Ebitengine 版は #45 で削除した。
+UI は MyGo（[ADR 0002](../adr/0002-ui-mygo.md)）。Ebitengine 版は #45 で削除した（Ebitengine 本体への依存はない。`github.com/ebitengine/purego` は MyGo の依存なので除く）。
 
 ```text
 cmd/mad-maker/        エントリポイント。コマンドライン引数の解釈と mygo.App.Run による起動
