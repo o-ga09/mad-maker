@@ -21,7 +21,6 @@ const (
 	audioCardHint     = ".mp3 / .wav をここにドロップ（クリックで選択）"
 	commandLineTitle  = "コマンドラインから指定する"
 	commandLineSample = "mad-maker -images <画像フォルダ> -audio <音楽ファイル>"
-	loadingText       = "読み込み中…"
 )
 
 // ProblemText は問題を画面に出す文字列にする。問題がなければ空。
@@ -108,13 +107,14 @@ func (m *model) waitingScreen() {
 	})
 }
 
+// imagesDetail は画像フォルダのカードの説明。枚数はドロップ時に数えた値（描画のたびには数えない）。
 func (m *model) imagesDetail(dir string) string {
 	if dir == "" {
 		return imagesCardHint
 	}
 	name := filepath.Base(dir)
-	if n, err := m.cfg.CountImages(dir); err == nil {
-		return fmt.Sprintf("%s ・ %d 枚", name, n)
+	if m.imageCountOK {
+		return fmt.Sprintf("%s ・ %d 枚", name, m.imageCount)
 	}
 	return name
 }
@@ -124,11 +124,4 @@ func audioDetail(path string) string {
 		return audioCardHint
 	}
 	return filepath.Base(path)
-}
-
-// loadingScreen は読み込み中の仮の画面。本来の画面は後続の Issue で作る。
-func (m *model) loadingScreen() {
-	ui.Column().Style(waitingPage).Children(func() {
-		ui.Text(loadingText).Label("loading").Style(headingStyle)
-	})
 }

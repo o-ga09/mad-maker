@@ -2,6 +2,8 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -30,6 +32,8 @@ type Config struct {
 	CountImages func(dir string) (int, error)
 	// OnLoad は素材が揃って読み込みを始めるときに呼ばれる。読み込みの実装は後続の Issue。
 	OnLoad func(imagesDir, audioPath string)
+	// Load は素材を読み込んで解析する。既定は DefaultLoad。別 goroutine から呼ばれる。
+	Load LoadFunc
 }
 
 func (c *Config) fillDefaults() {
@@ -48,6 +52,9 @@ func (c *Config) fillDefaults() {
 				Filters: []mygo.FileFilter{{Name: "音楽", Extensions: []string{"mp3", "wav"}}},
 			})
 		}
+	}
+	if c.Load == nil {
+		c.Load = DefaultLoad
 	}
 	if c.CountImages == nil {
 		c.CountImages = func(dir string) (int, error) {
@@ -71,14 +78,60 @@ func pick(opts mygo.OpenDialogOptions) (string, bool) {
 }
 
 // model は画面の状態。editor.State の変更を signal で画面に伝える。
+// ルートのビルダーが再実行されても状態が消えないよう、ビルダーの外（Root の時点）で作る。
 type model struct {
 	cfg   Config
-	ctx   *ui.Context
+	ctx   *ui.Context // 画面のスレッドへ戻すためのもの。ビルダーの実行ごとに差し替わる
 	state editor.State
-	rev   *ui.Signal[int] // state が変わるたびに増やす
+	rev   *ui.Signal[int] // state などが変わるたびに増やす
+
+	started       bool // 起動時の読み込みを始めたか（ビルダーが再実行されても 1 回だけ）
+	imageCount    int  // 画像フォルダの画像の枚数。フォルダを受け取ったときに 1 回だけ数える
+	imageCountOK  bool
+	material      *Material // 読み込み済みの素材（編集画面が使う）
+	progress      Progress
+	loadGen       int // 今の読み込みの世代。古い読み込みの結果を捨てるのに使う
+	cancelLoading context.CancelFunc
+}
+
+func newModel(cfg Config) *model {
+	cfg.fillDefaults()
+	m := &model{cfg: cfg, state: editor.NewState(cfg.Init), rev: ui.NewSignal(0)}
+	m.countImages()
+	return m
 }
 
 func (m *model) changed() { m.rev.Update(func(n int) int { return n + 1 }) }
+
+// countImages は今の画像フォルダの画像の枚数を数える。フォルダが変わったときだけ呼ぶ。
+func (m *model) countImages() {
+	m.imageCount, m.imageCountOK = 0, false
+	if dir := m.state.ImagesDir(); dir != "" {
+		n, err := m.cfg.CountImages(dir)
+		m.imageCount, m.imageCountOK = n, err == nil
+	}
+}
+
+// begin はビルダーの実行ごとに呼ぶ。画面のスレッドの Context を更新し、起動時に読み込み中なら読み込みを始める（1 回だけ）。
+func (m *model) begin(ctx *ui.Context) {
+	m.ctx = ctx
+	if m.started {
+		return
+	}
+	m.started = true
+	if m.state.Phase() == editor.PhaseLoading {
+		m.startLoad()
+	}
+}
+
+// close は読み込み中の goroutine に中止を伝える。
+func (m *model) close() {
+	m.loadGen++
+	if m.cancelLoading != nil {
+		m.cancelLoading()
+		m.cancelLoading = nil
+	}
+}
 
 // drop はドロップされたパスを種類に分けて状態機械へ渡す。
 func (m *model) drop(paths []string) {
@@ -92,11 +145,67 @@ func (m *model) drop(paths []string) {
 }
 
 func (m *model) apply(items ...editor.DropItem) {
+	before := m.state.ImagesDir()
 	start := m.state.Drop(items...)
-	m.changed()
-	if start && m.cfg.OnLoad != nil {
-		m.cfg.OnLoad(m.state.ImagesDir(), m.state.AudioPath())
+	if m.state.ImagesDir() != before {
+		m.countImages()
 	}
+	if start {
+		m.startLoad()
+	}
+	m.changed()
+}
+
+// startLoad は素材の読み込みを別 goroutine で始める。前の読み込みは中止し、その結果は捨てる。
+func (m *model) startLoad() {
+	if m.cancelLoading != nil {
+		m.cancelLoading()
+	}
+	m.loadGen++
+	gen := m.loadGen
+	ctx, cancel := context.WithCancel(context.Background())
+	m.cancelLoading = cancel
+	m.progress = Progress{Stage: StageImages, Total: m.imageCount}
+	images, audio := m.state.ImagesDir(), m.state.AudioPath()
+	if m.cfg.OnLoad != nil {
+		m.cfg.OnLoad(images, audio)
+	}
+	post := m.ctx.Post
+	go func() {
+		defer cancel()
+		mat, err := m.cfg.Load(ctx, images, audio, func(p Progress) {
+			post(func() {
+				if gen == m.loadGen {
+					m.progress = p
+					m.changed()
+				}
+			})
+		})
+		post(func() {
+			if gen != m.loadGen {
+				return // 新しい読み込みが始まった（または閉じた）ので、この結果は捨てる
+			}
+			m.finishLoad(mat, err)
+		})
+	}()
+}
+
+// finishLoad は読み込みの結果を状態機械へ渡す。
+func (m *model) finishLoad(mat *Material, err error) {
+	m.cancelLoading = nil
+	if err != nil {
+		kind := editor.ProblemLoadFailed
+		var le *LoadError
+		if errors.As(err, &le) {
+			kind = le.Kind
+		}
+		log.Printf("読み込みに失敗: %v", err)
+		m.state.LoadFailed(kind, err.Error())
+	} else {
+		m.material = mat
+		m.state.LoadSucceeded(mat.Detect)
+	}
+	m.changed()
 }
 
 // pickImages・pickAudio はカードのクリックで選択ダイアログを開く。ダイアログは別 goroutine で開き、結果を画面のスレッドへ戻す。
@@ -116,8 +225,8 @@ func (m *model) pickWith(pick func() (string, bool), kind editor.DropKind) {
 	}()
 }
 
-// material はヘッダーの素材名。音楽ファイルの名前（なければ画像フォルダの名前）。
-func (m *model) material() string {
+// materialName はヘッダーの素材名。音楽ファイルの名前（なければ画像フォルダの名前）。
+func (m *model) materialName() string {
 	m.rev.Get()
 	switch {
 	case m.state.AudioPath() != "":
@@ -136,35 +245,44 @@ var pageStyle = s.Of(
 
 // Root はウィンドウの内容を作る。ヘッダーの下に、状態に応じた画面が入る。
 func Root(cfg Config) func() {
-	cfg.fillDefaults()
+	view, _ := newRoot(cfg)
+	return view
+}
+
+// newRoot は model とそのビルダーを返す。model はビルダーの外で作るので、ビルダーが再実行されても状態は消えない。
+func newRoot(cfg Config) (view func(), m *model) {
+	m = newModel(cfg)
 	return func() {
-		m := &model{cfg: cfg, ctx: ui.Current(), state: editor.NewState(cfg.Init), rev: ui.NewSignal(0)}
+		m.begin(ui.Current())
 		ui.Shortcut(0, ui.KeyEscape, func() {
-			if cfg.Modal != nil && cfg.Modal() {
+			if m.cfg.Modal != nil && m.cfg.Modal() {
 				return
 			}
-			cfg.Quit()
+			m.cfg.Quit()
 		})
 		ui.Column().Style(pageStyle).OnFileDrop(m.drop).Children(func() {
-			Header(HeaderOptions{Material: m.material})
+			Header(HeaderOptions{Material: m.materialName})
 			ui.Dynamic(func() {
 				m.rev.Get()
 				switch m.state.Phase() {
 				case editor.PhaseWaiting:
 					m.waitingScreen()
-				default:
+				case editor.PhaseLoading:
 					m.loadingScreen()
+				case editor.PhaseError:
+					m.errorScreen()
+				default:
+					m.previewScreen()
 				}
 			})
 		})
-		if m.state.Phase() == editor.PhaseLoading && cfg.OnLoad != nil {
-			cfg.OnLoad(m.state.ImagesDir(), m.state.AudioPath())
-		}
-	}
+	}, m
 }
 
-// Run はウィンドウを開き、閉じるまで戻らない。
+// Run はウィンドウを開き、閉じるまで戻らない。閉じたら読み込み中の goroutine へ中止を伝える。
 func Run(cfg Config) error {
+	view, m := newRoot(cfg)
+	defer m.close()
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:     WindowTitle,
@@ -172,7 +290,7 @@ func Run(cfg Config) error {
 			Height:    WindowHeight,
 			MinWidth:  WindowMinWidth,
 			MinHeight: WindowMinHeight,
-			Content:   ui.View(Root(cfg)),
+			Content:   ui.View(view),
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
