@@ -2,11 +2,15 @@
 package ui
 
 import (
+	"time"
+
 	"context"
 	"errors"
 	"log"
 	"os"
 	"path/filepath"
+
+	"github.com/o-ga09/mad-maker/internal/timeline"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -32,6 +36,8 @@ type Config struct {
 	CountImages func(dir string) (int, error)
 	// OnLoad は素材が揃って読み込みを始めるときに呼ばれる。読み込みの実装は後続の Issue。
 	OnLoad func(imagesDir, audioPath string)
+	// NewTransport は音楽の再生を作る。既定は audio.Player。テストでは時刻を差し替えられる偽物を入れる。
+	NewTransport func(*media.Audio) Transport
 	// Load は素材を読み込んで解析する。既定は DefaultLoad。別 goroutine から呼ばれる。
 	Load LoadFunc
 }
@@ -85,13 +91,23 @@ type model struct {
 	state editor.State
 	rev   *ui.Signal[int] // state などが変わるたびに増やす
 
-	started       bool // 起動時の読み込みを始めたか（ビルダーが再実行されても 1 回だけ）
-	imageCount    int  // 画像フォルダの画像の枚数。フォルダを受け取ったときに 1 回だけ数える
-	imageCountOK  bool
-	material      *Material           // 読み込み済みの素材（編集画面が使う）
-	thumbs        []*ui.Bitmap        // 素材パネルのサムネイル。読み込みの完了時に 1 回だけ作る（毎フレームは作らない）
-	current       int                 // 表示中の画像の番号（0 始まり）。プレビューの Issue が更新する
-	effectOn      [4]*ui.Signal[bool] // エフェクトのスイッチ（添字は effect.Kind）。状態機械へ反映する
+	started      bool // 起動時の読み込みを始めたか（ビルダーが再実行されても 1 回だけ）
+	imageCount   int  // 画像フォルダの画像の枚数。フォルダを受け取ったときに 1 回だけ数える
+	imageCountOK bool
+	material     *Material                         // 読み込み済みの素材（編集画面が使う）
+	thumbs       []*ui.Bitmap                      // 素材パネルのサムネイル。読み込みの完了時に 1 回だけ作る（毎フレームは作らない）
+	current      int                               // 表示中の画像の番号（0 始まり）。プレビューの Issue が更新する
+	effectOn     [effectKindCount]*ui.Signal[bool] // エフェクトのスイッチ（添字は effect.Kind）。状態機械へ反映する
+
+	tr            Transport // 音楽の再生。読み込みの完了時に 1 回だけ作る
+	tl            *timeline.Timeline
+	frames        []*ui.Bitmap // 全解像度の画像（Material.Images を使う）。読み込みの完了時に 1 回だけ作る
+	pos           *ui.Signal[time.Duration]
+	playing       *ui.Signal[bool]
+	ended         bool // 曲の終わりまで再生し終えた
+	previewEl     ui.Element
+	cur           editor.Frame // 今の位置の画像とエフェクト（setPos で 1 回だけ計算する）
+	curOK         bool
 	progress      Progress
 	loadGen       int // 今の読み込みの世代。古い読み込みの結果を捨てるのに使う
 	cancelLoading context.CancelFunc
@@ -103,6 +119,7 @@ func newModel(cfg Config) *model {
 	for k := range m.effectOn {
 		m.effectOn[k] = ui.NewSignal(true)
 	}
+	m.pos, m.playing = ui.NewSignal(time.Duration(0)), ui.NewSignal(false)
 	m.countImages()
 	return m
 }
@@ -125,6 +142,8 @@ func (m *model) begin(ctx *ui.Context) {
 		return
 	}
 	m.started = true
+	// 配色はダークテーマのみ（D-12）。スイッチなどの標準の部品もデザインのライムにする。
+	ctx.SetTheme(ui.DarkTheme().WithAccent(ColorAccent))
 	if m.state.Phase() == editor.PhaseLoading {
 		m.startLoad()
 	}
@@ -132,6 +151,7 @@ func (m *model) begin(ctx *ui.Context) {
 
 // close は読み込み中の goroutine に中止を伝える。
 func (m *model) close() {
+	m.releasePlayback()
 	m.loadGen++
 	if m.cancelLoading != nil {
 		m.cancelLoading()
@@ -167,6 +187,7 @@ func (m *model) startLoad() {
 	if m.cancelLoading != nil {
 		m.cancelLoading()
 	}
+	m.releasePlayback()
 	m.loadGen++
 	gen := m.loadGen
 	ctx, cancel := context.WithCancel(context.Background())
@@ -208,13 +229,11 @@ func (m *model) finishLoad(mat *Material, err error) {
 		log.Printf("読み込みに失敗: %v", err)
 		m.state.LoadFailed(kind, err.Error())
 	} else {
-		m.material = mat
-		m.thumbs = make([]*ui.Bitmap, len(mat.Thumbs))
-		for i, t := range mat.Thumbs {
-			m.thumbs[i] = ui.NewBitmap(t)
-		}
-		m.current = 0
 		m.state.LoadSucceeded(mat.Detect)
+		if err := m.prepareMaterial(mat); err != nil {
+			log.Print(err)
+			m.state.LoadFailed(editor.ProblemLoadFailed, err.Error())
+		}
 	}
 	m.changed()
 }
@@ -274,6 +293,7 @@ func newRoot(cfg Config) (view func(), m *model) {
 			m.cfg.Quit()
 		})
 		m.bindKeys()
+		m.bindEffects()
 		ui.Column().Style(pageStyle).OnFileDrop(m.drop).Children(func() {
 			Header(HeaderOptions{Material: m.materialName, Actions: m.headerActions})
 			ui.Dynamic(func() {

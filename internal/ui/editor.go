@@ -22,7 +22,6 @@ const (
 	intervalSection    = "切り替え間隔"
 	effectsSection     = "エフェクト"
 	materialSection    = "素材"
-	previewPlaceholder = "プレビュー"
 	timelinePlaceholer = "タイムライン"
 	dropZoneText       = "ここにドロップして差し替え（クリックで音楽を選ぶ）"
 	shiftHint          = "↑↓ ±1 · Shift ±0.1"
@@ -104,9 +103,7 @@ func (m *model) editorScreen() {
 	ui.Column().Label("editor").Style(editorPage).Children(func() {
 		ui.Row().Label("middle").Style(middleRow).Children(func() {
 			m.materialPanel()
-			ui.Column().Label("preview-panel").Style(previewPanel).Children(func() {
-				ui.Text(previewPlaceholder).Style(mutedText)
-			})
+			m.previewPane()
 			m.settingsPanel()
 		})
 		ui.Column().Label("timeline-panel").Style(timelinePanel).Children(func() {
@@ -234,3 +231,6 @@ func (m *model) stepButtonView(label, glyph string, enabled bool, click func()) 
 		ui.Text(glyph).Style(s.FontSize(FontSizeTitle), s.TextColor(ColorText))
 	})
 }
+
+// effectKindCount はエフェクトのスイッチの数（effect.Kind の None を含む数）。
+const effectKindCount = int(effect.Shake) + 1

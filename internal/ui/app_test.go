@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/o-ga09/mad-maker/internal/editor"
+	"github.com/o-ga09/mad-maker/internal/media"
 )
 
 func fromStyle(c s.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
@@ -56,6 +57,7 @@ func materials(t *testing.T, n int) (dir, audio string) {
 }
 
 type harness struct {
+	tr     *fakeTransport
 	m      *model
 	tt     *ui.Tester
 	quits  int
@@ -70,7 +72,7 @@ func newHarness(init editor.StateInit) *harness { return newHarnessWith(init, ni
 
 // newHarnessWith は設定を modify で変えられる newHarness。Load の既定は、中止されるまで終わらない偽の読み込み。
 func newHarnessWith(init editor.StateInit, modify func(*Config)) *harness {
-	h := &harness{asked: make(chan struct{}, 8)}
+	h := &harness{asked: make(chan struct{}, 8), tr: &fakeTransport{}}
 	cfg := Config{
 		Init:          init,
 		Quit:          func() { h.quits++ },
@@ -80,7 +82,8 @@ func newHarnessWith(init editor.StateInit, modify func(*Config)) *harness {
 			entries, err := os.ReadDir(dir)
 			return len(entries), err
 		},
-		OnLoad: func(i, a string) { h.loads = append(h.loads, [2]string{i, a}) },
+		OnLoad:       func(i, a string) { h.loads = append(h.loads, [2]string{i, a}) },
+		NewTransport: func(*media.Audio) Transport { return h.tr },
 		Load: func(ctx context.Context, _, _ string, _ func(Progress)) (*Material, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -314,3 +317,51 @@ func (h *harness) inEditor() bool {
 	_, ok := h.tt.Find("settings-panel")
 	return ok
 }
+
+// fakeTransport は時刻をテストから操れる偽の再生。Position は pos、Playing は playing を返す。
+type fakeTransport struct {
+	mu      sync.Mutex
+	pos     time.Duration
+	playing bool
+	plays   int
+	closed  bool
+}
+
+func (f *fakeTransport) Play()  { f.mu.Lock(); f.playing = true; f.plays++; f.mu.Unlock() }
+func (f *fakeTransport) Pause() { f.mu.Lock(); f.playing = false; f.mu.Unlock() }
+func (f *fakeTransport) Seek(t time.Duration) {
+	f.mu.Lock()
+	f.pos = t
+	f.mu.Unlock()
+}
+func (f *fakeTransport) Position() time.Duration { f.mu.Lock(); defer f.mu.Unlock(); return f.pos }
+func (f *fakeTransport) Playing() bool           { f.mu.Lock(); defer f.mu.Unlock(); return f.playing }
+func (f *fakeTransport) Close()                  { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
+
+// setPos は再生位置を進める（再生中の音声が進んだことを表す）。
+func (f *fakeTransport) setPos(t time.Duration) { f.mu.Lock(); f.pos = t; f.mu.Unlock() }
+
+// stop は曲の終わりまで再生し終えたことを表す。
+func (f *fakeTransport) stop() { f.mu.Lock(); f.playing = false; f.mu.Unlock() }
+
+func (h *harness) inEditorTester(tt *ui.Tester) bool {
+	_, ok := tt.Find("settings-panel")
+	return ok
+}
+
+// benchMaterials はベンチマーク用の素材のパス（画像 1 枚のフォルダと音楽ファイル）を作る。
+func benchMaterials(b *testing.B) (dir, audio string) {
+	b.Helper()
+	root := b.TempDir()
+	dir = filepath.Join(root, "photos")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		b.Fatal(err)
+	}
+	audio = filepath.Join(root, "song.mp3")
+	if err := os.WriteFile(audio, nil, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	return dir, audio
+}
+
+type mediaAudio = media.Audio

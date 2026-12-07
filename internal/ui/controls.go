@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"log"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/o-ga09/mad-maker/internal/editor"
@@ -19,13 +21,13 @@ func (m *model) audio() *media.Audio {
 // プレビュー・書き出しは state.Params() と BeatsPerSwitch() を読むので、次のフレームから反映される。
 func (m *model) setMode(mode editor.BPMMode) {
 	if m.state.SetMode(mode) {
-		m.changed()
+		m.settingsChanged()
 	}
 }
 
 func (m *model) setInterval(n int) {
 	if m.state.SetBeatsPerSwitch(n) {
-		m.changed()
+		m.settingsChanged()
 	}
 }
 
@@ -40,12 +42,12 @@ func (m *model) stepBPM(dir float64) {
 
 func (m *model) adjustBPM(delta float64) {
 	if m.state.AdjustBPM(delta) {
-		m.changed()
+		m.settingsChanged()
 	}
 }
 
-// bindKeys はプレビュー可能なときのキー操作（7.3）：↑ / ↓ で ±1、Shift で ±0.1、B でモード、S で切り替え間隔。
-// エフェクトのスイッチは、状態機械へ反映する Effect を置く。
+// bindKeys はキー操作（7.3）：Space で再生 / 一時停止、← / → で 5 秒戻る / 進む、↑ / ↓ で BPM ±1、Shift で ±0.1、B でモード、S で切り替え間隔。
+// プレビュー可能なとき以外は、状態機械と再生が受け付けない。
 func (m *model) bindKeys() {
 	ui.Shortcut(0, ui.KeyUp, func() { m.adjustBPM(editor.BPMStep) })
 	ui.Shortcut(0, ui.KeyDown, func() { m.adjustBPM(-editor.BPMStep) })
@@ -56,19 +58,37 @@ func (m *model) bindKeys() {
 			return
 		}
 		m.state.ToggleMode()
-		m.changed()
+		m.settingsChanged()
 	})
 	ui.Shortcut(0, ui.KeyS, func() {
 		if m.state.CycleBeatsPerSwitch() {
-			m.changed()
+			m.settingsChanged()
 		}
 	})
+	ui.Shortcut(0, ui.KeySpace, m.togglePlay)
+	ui.Shortcut(0, ui.KeyLeft, func() { m.seekBy(-editor.SeekStep) })
+	ui.Shortcut(0, ui.KeyRight, func() { m.seekBy(editor.SeekStep) })
+}
+
+// bindEffects はエフェクトのスイッチ（signal）を状態機械へ反映する。キー操作とは別に、ビルダーごとに 1 回だけ登録する。
+func (m *model) bindEffects() {
 	for _, e := range effectNames {
 		sig := m.effectOn[e.Kind]
 		ui.Effect(func() {
 			if m.state.SetEffectEnabled(e.Kind, sig.Get()) {
+				m.refreshFrame()
+				m.repaintPreview()
 				m.changed()
 			}
 		})
 	}
+}
+
+// settingsChanged は BPM・モード・間隔が変わったときに、タイムラインを作り直して画面に伝える。
+func (m *model) settingsChanged() {
+	if err := m.rebuildTimeline(); err != nil {
+		log.Print(err)
+		m.state.LoadFailed(editor.ProblemLoadFailed, err.Error())
+	}
+	m.changed()
 }
