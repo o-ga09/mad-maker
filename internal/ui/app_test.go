@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -57,17 +58,19 @@ type harness struct {
 	tt     *ui.Tester
 	quits  int
 	loads  [][2]string
-	images string // 選択ダイアログが返す値（空ならキャンセル）
+	mu     sync.Mutex
+	images string // 選択ダイアログが返す値（空ならキャンセル）。ダイアログは別 goroutine から呼ばれるので mu で守る
 	audio  string
+	asked  chan struct{} // ダイアログが呼ばれるたびに 1 つ送る
 }
 
 func newHarness(init editor.StateInit) *harness {
-	h := &harness{}
+	h := &harness{asked: make(chan struct{}, 8)}
 	cfg := Config{
 		Init:          init,
 		Quit:          func() { h.quits++ },
-		PickImagesDir: func() (string, bool) { return h.images, h.images != "" },
-		PickAudioFile: func() (string, bool) { return h.audio, h.audio != "" },
+		PickImagesDir: func() (string, bool) { return h.answer(&h.images) },
+		PickAudioFile: func() (string, bool) { return h.answer(&h.audio) },
 		CountImages: func(dir string) (int, error) {
 			entries, err := os.ReadDir(dir)
 			return len(entries), err
@@ -205,12 +208,13 @@ func TestPickDialog(t *testing.T) {
 
 	// キャンセル：状態は変わらない。
 	h.click(t, "images-card")
+	<-h.asked
 	h.tt.Frame()
 	if h.tt.HasExactText(statusReady) {
 		t.Fatalf("キャンセルしたのに変わった: %q", h.tt.Texts())
 	}
 
-	h.images, h.audio = dir, audio
+	h.set(dir, audio)
 	h.click(t, "images-card")
 	waitFor(t, h, func() bool { return h.tt.HasText("photos ・ 2 枚") })
 	h.click(t, "audio-card")
@@ -272,4 +276,19 @@ func (h *harness) click(t *testing.T, label string) {
 	if err := h.tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// answer は選択ダイアログの答えを返し、呼ばれたことを asked で知らせる。
+func (h *harness) answer(v *string) (string, bool) {
+	h.mu.Lock()
+	path := *v
+	h.mu.Unlock()
+	h.asked <- struct{}{}
+	return path, path != ""
+}
+
+func (h *harness) set(images, audio string) {
+	h.mu.Lock()
+	h.images, h.audio = images, audio
+	h.mu.Unlock()
 }
