@@ -64,7 +64,7 @@ func TestExportConfirmDialog(t *testing.T) {
 	if !h.has("confirm-dialog") {
 		t.Fatalf("同名のファイルがあれば上書き確認を出す: %q", h.tt.Texts())
 	}
-	for _, want := range []string{confirmTitle, "song_mad.mp4", confirmKeys, "⚠", confirmCancel, confirmOverwrite} {
+	for _, want := range []string{confirmTitle, "song_mad.mp4", confirmLossNote, confirmKeys, "⚠", confirmCancel, confirmOverwrite} {
 		if !h.tt.HasText(want) {
 			t.Errorf("上書き確認に %q がない: %q", want, h.tt.Texts())
 		}
@@ -359,4 +359,25 @@ func TestExportWithRealFFmpeg(t *testing.T) {
 		t.Errorf("mp4 がない: %v", err)
 	}
 	_ = image.Rect
+}
+
+// ウィンドウを閉じたとき（Run の終了時の close）に、書き出し中なら中止して途中のファイルを削除し、goroutine が戻る。
+func TestCloseAbortsRunningExport(t *testing.T) {
+	gate := make(chan struct{})
+	h := newExportEditorWith(t, false, gate, nil)
+	h.tt.Key(0, ui.KeyE)
+	job := h.m.job
+	if job == nil {
+		t.Fatal("書き出しが始まらない")
+	}
+	gate <- struct{}{} // 1 フレーム書き出した途中で閉じる
+	h.m.close()
+	select {
+	case <-job.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ウィンドウを閉じても書き出しの goroutine が戻らない（リーク）")
+	}
+	if h.exp.aborted != 1 || h.exp.finished || h.m.job != nil {
+		t.Errorf("閉じたら中止する: aborted=%d finished=%v job=%v", h.exp.aborted, h.exp.finished, h.m.job)
+	}
 }

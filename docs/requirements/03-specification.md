@@ -5,19 +5,18 @@ Issue に書かれていなかった振る舞いのうち、オーナーが決�
 
 ## 1. 全体構成
 
-UI を Ebitengine から MyGo へ移す方針（[ADR 0002](../adr/0002-ui-mygo.md)）に従う。ADR 0002 は「提案」の段階で、パッケージ構成は案である。移行は画面ごとに 1 Issue で進めるため、**移行が終わるまでは `internal/app`（Ebitengine 版）が残る**。
+UI は MyGo（[ADR 0002](../adr/0002-ui-mygo.md)）。Ebitengine 版は #45 で削除した。
 
 ```text
 cmd/mad-maker/        エントリポイント。コマンドライン引数の解釈と mygo.App.Run による起動
-internal/ui/          （#37〜#44）MyGo の画面（4 画面）、audio.Player と ui.Bitmap の橋渡し、ダイアログ、ショートカット（MyGo に依存するのはここだけ）
+internal/ui/          MyGo の画面（4 画面）、audio.Player と ui.Bitmap の橋渡し、ダイアログ、ショートカット（MyGo に依存するのはここだけ）
 internal/editor/      （#35）状態機械（State）、ドロップの分類、時刻から画像・エフェクトを引く計算、配置・変換の計算（FitRect / ImageTransform）、書き出しの状態遷移（MyGo 非依存）
 internal/render/      （#36）純 Go の描画。image.RGBA へ 1 フレームを描く（書き出しが使う。MyGo 非依存）
 internal/beat/        拍の長さ、BPM 自動検出（MyGo 非依存）
 internal/timeline/    画像の切り替えタイムライン（MyGo 非依存）
 internal/effect/      エフェクトの割り当てと状態の計算（MyGo 非依存）
-internal/media/       画像フォルダ・音楽ファイルの読み込み（音声のデコードは MyGo の audio.NewDecoder へ移す）
+internal/media/       画像フォルダ・音楽ファイルの読み込み（音声のデコードは MyGo の audio.NewDecoder）
 internal/export/      ffmpeg による mp4 書き出し
-internal/app/         現行の Ebitengine 版。移行が終わったら削除する
 ```
 
 データの流れ：
@@ -68,7 +67,7 @@ internal/app/         現行の Ebitengine 版。移行が終わったら削除�
 
 - 入力：ファイルのパス
 - 対応形式：`.mp3` / `.wav`（拡張子で判定）。デコードは MyGo の `audio.NewDecoder`（mp3 は `audio/mp3` を blank import。`internal/media`、#38）を使う。
-- サンプルレート（#38 で決定）：**元のレートのまま保持し、変換しない**。MyGo の `audio.Player` が出力のレートへ変換する（`audio/resample.go`）ので、デコード側でのリサンプリングは不要。BPM 検出（`beat.DetectBPM`）にも元のレートを渡す。Ebitengine 版のアプリ（移行中）だけが 48000Hz の PCM を必要とするため、`Audio.PCM(rate)` が線形補間で変換する（#45 で削除）。
+- サンプルレート（#38 で決定）：**元のレートのまま保持し、変換しない**。MyGo の `audio.Player` が出力のレートへ変換する（`audio/resample.go`）ので、デコード側でのリサンプリングは不要。BPM 検出（`beat.DetectBPM`）にも元のレートを渡す。
 - 提供する情報：
   - 曲の長さ（`time.Duration`）
   - 解析用のモノラルのサンプル列（値の範囲 -1〜1）。MyGo のデコーダーはインターリーブの float32 を返す（ADR 0002 で確認）。`Audio.MonoSamples` がチャンネルの平均をとる。呼び出し側が `beat.DetectBPM` の `[]float64` に変換する。
@@ -243,7 +242,7 @@ stateDiagram-v2
   書き出し中 --> プレビュー可能 : 完了 / キャンセル / 失敗
 ```
 
-- 「上書き確認」「書き出し中」の状態は #10 で追加済み（現行の `internal/app/exportflow.go`）。各状態と画面の対応は [8.6](#86-画面)。
+- 「上書き確認」「書き出し中」の状態は #10 で追加済み（`internal/editor/exportflow.go`。画面は `internal/ui/export.go`）。各状態と画面の対応は [8.6](#86-画面)。
 - 素材の片方だけがドロップされた場合は、もう片方を待つ（素材待ちのまま、どちらが揃っているかを表示する）。
 
 ### 8.3 素材の受け取り
