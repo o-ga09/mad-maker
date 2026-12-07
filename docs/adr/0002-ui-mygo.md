@@ -58,7 +58,7 @@ UI を Ebitengine から MyGo（`github.com/egoist/mygo`、MIT、純 Go・cgo �
 | --- | --- | --- | --- |
 | 一致の保証 | 同じコードなので**構造的に一致** | 計算（`FitRect` / `ImageTransform`）は共通。補間の違いで画素が少しずれる。**テストで許容差を決めて守る** | GPU と CPU の描画の違いは残る（**推測**）。同じ描画コードだが経路が違う |
 | プレビューの速度 | 計測した範囲では **60fps に届かない**（101ms）。自作の高速な描画に置き換えれば改善しうるが、未計測（**推測**） | MyGo の GPU 描画。1 フレームの記録は約 10µs・確保 0（上の表 #1）。GPU 上の実測は未検証 | B と同じ |
-| 書き出しの速度 | プレビューと同じ。遅い | 純 Go の描画を最適化できる。`x/image` の汎用実装でも 101ms/フレーム | 約 20ms/フレームだが、UI のエンジンが書き出しに入る |
+| 書き出しの速度 | プレビューと同じ。遅い | 純 Go の描画を最適化して、目標（下記）に届くかは**推測**（未計測）。`x/image` の汎用実装は 101ms/フレーム | 約 20ms/フレームだが、UI のエンジンが書き出しに入る |
 | テスト容易性（NFR-05） | 高い（UI に依存しない） | 高い（`internal/render` は UI に依存しない。比較には `ui.Render` を使う） | 低い（書き出しのテストに UI が要る） |
 | 実装コスト | 描画の自作が必須（性能のため） | 純 Go の描画（Ebitengine 版の `renderer.draw` の移植）+ 比較テスト | 小さい |
 
@@ -67,14 +67,17 @@ UI を Ebitengine から MyGo（`github.com/egoist/mygo`、MIT、純 Go・cgo �
 - プレビューは MyGo の `Painter`（`Transform` + `Image` + `Fill`）で描き、書き出しは `internal/render` の純 Go で描く。**配置・変換の計算は `FitRect` / `ImageTransform` / `effect.State` を両方が使う**。計算を 1 か所にして、描画の差は補間の違いだけに閉じ込める。
 - 一致は、**同じ入力（画像・`effect.State`）から `internal/render` と MyGo の CPU 描画（`ui.Render`）の両方で 1 フレームを作り、画素を比較するテスト**で守る。許容差（チャンネルごとの最大差と、超えてよい画素の割合）は実装 Issue で、実測して決める（**推測**：補間の違いで数値が数段階ずれる程度）。GPU 描画との差は CI で測れないので、手元での目視確認を DoD に加える。
 - A は性能の裏付けがない（101ms）ため採らない。C は書き出しのテストに UI が入るので採らない。
-- 書き出しの速度が不足したら、`internal/render` を最適化する（B の枠内）。
+- **B の前提は推測**：「純 Go の描画を最適化すれば書き出しに足りる」は未計測。根拠は、現状の 101ms が `x/image/draw` の汎用実装（任意の変換・補間・アルファ合成）での値で、拡大・平行移動・白の重ね合わせに絞った専用のループなら短くなりうる、という見込みだけ。
+- **目標**：書き出しの描画を **30ms/フレーム以下**（N95・1280×720。3 分・30fps で約 2.7 分以内。C の約 20ms に近い水準）にする。
+- **確認作業**：次の Issue 案 2 の完了条件に入れる。専用ループの試作を同じ条件（N95、1280×720）で計測し、30ms 以下になることを確かめてから `internal/render` を採用する。
+- **撤回条件**：計測しても目標に届かないときは、B を撤回する。代替は C に寄せる（書き出しの描画に MyGo の CPU 描画を使う。約 20ms。テストに UI が入るコストは受け入れる）。A は 101ms で届かないので代替にならない。
 
 ## 3. パッケージ構成の案
 
 | パッケージ | 役割 | 依存 |
 | --- | --- | --- |
 | `internal/beat`、`internal/timeline`、`internal/effect`、`internal/export` | 変更なし | MyGo に依存しない |
-| `internal/media` | 素材の読み込み。デコードは MyGo の `audio` ではなく現行どおり（まず変更しない）。`DetectBPM` に渡す `[]float64` への変換を追加する可能性がある | 標準ライブラリ、go-mp3 |
+| `internal/media` | 素材の読み込み。**現状の `internal/media/audio.go` は Ebitengine の `audio/mp3` と `audio/wav`（`DecodeWithSampleRate` による 44.1k/48kHz への再サンプリングを含む）を import しており、`cmd/mad-maker/main.go` も `audio.NewContext` を使う**（コードで確認）。Ebitengine を外すには、デコードと `MonoSamples`（int16 PCM → モノラル float32）の置き換えが必要で、これが済まないと「外部依存は MyGo のみ」（NFR-06）は成り立たない。**置き換え先（提案）：MyGo の `audio.NewDecoder`（mp3 は `audio/mp3` を blank import）に切り替える**。デコーダーはインターリーブの float32 を返す（上の表 #3 で確認）ので、`MonoSamples` はチャンネル平均をとって `[]float64` を返す形にする。再サンプリング（現行は 48kHz に統一）が `audio.NewDecoder` にあるかは**未確認**。なければ、`audio.OpenStream` が元のレートのまま再生できるか確かめ、できなければ線形補間などの自前変換を `media` に置く。それも難しければ、`go-mp3` と WAV の自前デコードに戻す（依存は go-mp3 のみ） | 標準ライブラリ、MyGo の `audio`（置き換え後） |
 | `internal/editor`（新規） | 現在の `internal/app` のうち **Ebitengine に依存しない部分**：`State`（状態機械）、`ClassifyDrop`、`FrameAt`、`SeekTarget`、`HUDText`、`FitRect`、`ImageTransform`、書き出しの状態遷移（`exportflow.go`）。MyGo の型を import しない | `beat`、`timeline`、`effect` |
 | `internal/render`（新規） | 純 Go の描画：`image.RGBA` へ 1 フレームを描く（`renderer.draw` の移植）。書き出しが使う | `editor`（計算）、標準ライブラリ、`x/image/draw`（**推測**：自作に置き換える可能性あり） |
 | `internal/ui`（新規） | MyGo の画面（4 画面）、`audio.Player` と `ui.Bitmap` の橋渡し、ダイアログ、ショートカット。**MyGo に依存するのはここだけ** | MyGo、`editor` |
@@ -106,7 +109,7 @@ ADR 0001 のうち、**無効になる記述**：
 | UI | Ebitengine から MyGo（v1.0.0-beta.2 を固定）へ移す。MyGo に依存するのは `internal/ui` だけにする |
 | 見た目の一致（NFR-02） | B：プレビューは MyGo、書き出しは `internal/render`（純 Go）。計算は共有し、`ui.Render` との画素比較テストで守る |
 | パッケージ | `internal/editor`（状態・計算）、`internal/render`（純 Go 描画）、`internal/ui`（MyGo の画面） |
-| 音声 | まず MyGo の `audio.OpenStream` / `Player.Position` で再生する。デコード（BPM 検出用）は現行のまま。実デバイスで音ずれを測ってから確定する |
+| 音声 | 再生は MyGo の `audio.OpenStream` / `Player.Position`、デコード（BPM 検出用）は MyGo の `audio.NewDecoder` に置き換える（現行は Ebitengine の `audio/mp3`・`audio/wav` に依存。3 章）。再サンプリングの要否は未確認。実デバイスで音ずれを測ってから確定する |
 | 依存 | MyGo の追加は `needs-human`。`go.mod` の `go` 行が 1.27.3 以上になる |
 
 次の Issue 案（人間が優先度を決める）：
@@ -118,6 +121,8 @@ ADR 0001 のうち、**無効になる記述**：
 5. 読み込み中・エラー画面、書き出し中・上書き確認の画面
 6. `internal/app` と Ebitengine の削除（大量削除。`needs-human`）
 7. ADR 0001 の更新（Web 版の前提の修正）
+8. `internal/media` のデコードを Ebitengine の `audio/mp3`・`audio/wav` から MyGo の `audio.NewDecoder` へ移す（再サンプリングの要否を確かめる。`MonoSamples` の変換を直す。案 3 または 4 と同じ時期）
+9. `CLAUDE.md`（9 行目「MVP：Go + Ebitengine」、39 行目「Ebitengine 依存は薄い層に」）と `docs/requirements/03-specification.md`（`internal/app` の説明、デコードは Ebitengine の `audio/mp3`・`audio/wav` という記述など）の Ebitengine 前提を更新する（案 6・7 と一緒に。`CLAUDE.md` の変更は人間の確認が要る）
 
 ## 未検証の事項
 
