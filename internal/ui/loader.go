@@ -11,6 +11,7 @@ import (
 	"github.com/o-ga09/mad-maker/internal/beat"
 	"github.com/o-ga09/mad-maker/internal/editor"
 	"github.com/o-ga09/mad-maker/internal/media"
+	"github.com/o-ga09/mad-maker/internal/render"
 )
 
 // Stage は読み込みの段階。
@@ -34,7 +35,11 @@ type Progress struct {
 
 // Material は読み込み済みの素材。編集画面（後続の Issue）が使う。
 type Material struct {
-	Images []image.Image
+	// Images は元の画像。描画（プレビューと書き出し）が使う唯一の全解像度のコピーで、デコードしてすぐ *image.RGBA にし、
+	// 元の image.Image は残さない。編集画面はこれから ui.Bitmap を作り、さらにコピーを持たないこと。
+	Images []*image.RGBA
+	// Thumbs は素材パネルのサムネイル（Images と同じ順）。読み込み時に 1 回だけ縮小して作る。
+	Thumbs []*image.RGBA
 	Audio  *media.Audio
 	Detect editor.DetectResult
 }
@@ -63,7 +68,8 @@ func DefaultLoad(ctx context.Context, imagesDir, audioPath string, report func(P
 		return nil, &LoadError{Kind: editor.ProblemLoadFailed, Err: fmt.Errorf("フォルダ「%s」を読めません: %w", filepath.Base(imagesDir), err)}
 	}
 	report(Progress{Stage: StageImages, Total: len(paths)})
-	imgs := make([]image.Image, 0, len(paths))
+	imgs := make([]*image.RGBA, 0, len(paths))
+	thumbs := make([]*image.RGBA, 0, len(paths))
 	for i, p := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -72,7 +78,9 @@ func DefaultLoad(ctx context.Context, imagesDir, audioPath string, report func(P
 		if err != nil {
 			return nil, &LoadError{Kind: editor.ProblemLoadFailed, Err: fmt.Errorf("画像「%s」を読み込めません（壊れている可能性があります）: %w", filepath.Base(p), err)}
 		}
-		imgs = append(imgs, img)
+		rgba := render.ToRGBA(img)
+		imgs = append(imgs, rgba)
+		thumbs = append(thumbs, Thumbnail(rgba, ThumbSize))
 		report(Progress{Stage: StageImages, Done: i + 1, Total: len(paths)})
 	}
 
@@ -89,10 +97,12 @@ func DefaultLoad(ctx context.Context, imagesDir, audioPath string, report func(P
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Material{Images: imgs, Audio: a, Detect: detect(a)}, nil
+	return &Material{Images: imgs, Thumbs: thumbs, Audio: a, Detect: detect(a)}, nil
 }
 
-// detect は音楽から BPM とオフセットを検出する。MonoSamples は float32、DetectBPM は float64 なので変換する。
+// detect は音楽から BPM とオフセットを検出する。cmd/mad-maker と同じ処理で、#45 で一本化する。
+// beat.DetectBPM は ctx を見ないので、解析の途中では中止できない（終わるまで goroutine は残る）。
+// MonoSamples は float32、DetectBPM は float64 なので変換する。
 func detect(a *media.Audio) editor.DetectResult {
 	mono := a.MonoSamples()
 	samples := make([]float64, len(mono))

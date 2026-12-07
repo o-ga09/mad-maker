@@ -3,6 +3,8 @@ package editor
 import (
 	"testing"
 	"time"
+
+	"github.com/o-ga09/mad-maker/internal/effect"
 )
 
 func TestStateQuit(t *testing.T) {
@@ -40,6 +42,14 @@ var (
 	imgs  = DropItem{DropImages, "/m/images"}
 	music = DropItem{DropAudio, "/m/song.mp3"}
 )
+
+// preview は素材が揃い、読み込みに成功してプレビュー可能になった状態を返す。
+func preview(init StateInit, d DetectResult) State {
+	init.ImagesDir, init.AudioPath = "/m", "/a"
+	s := NewState(init)
+	s.LoadSucceeded(d)
+	return s
+}
 
 func detected(bpm float64, offset time.Duration) DetectResult {
 	return DetectResult{Detected: true, BPM: bpm, Offset: offset}
@@ -181,12 +191,6 @@ func TestStateTransitions(t *testing.T) {
 
 func TestStateParams(t *testing.T) {
 	const off = 300 * time.Millisecond
-	preview := func(init StateInit, d DetectResult) State {
-		init.ImagesDir, init.AudioPath = "/m", "/a"
-		s := NewState(init)
-		s.LoadSucceeded(d)
-		return s
-	}
 	tests := []struct {
 		name       string
 		s          State
@@ -278,5 +282,107 @@ func TestStateCycleBeatsPerSwitch(t *testing.T) {
 		if !s.CycleBeatsPerSwitch() || s.BeatsPerSwitch() != want {
 			t.Fatalf("BeatsPerSwitch = %d, want %d", s.BeatsPerSwitch(), want)
 		}
+	}
+}
+
+func TestStateSetMode(t *testing.T) {
+	tests := []struct {
+		name   string
+		s      State
+		set    BPMMode
+		want   BPMMode
+		wantOK bool
+	}{
+		{"自動 → 手動", preview(StateInit{}, detected(128, 0)), BPMManual, BPMManual, true},
+		{"手動 → 自動", preview(StateInit{BPM: 100}, detected(128, 0)), BPMAuto, BPMAuto, true},
+		{"同じモードなら変わらない", preview(StateInit{}, detected(128, 0)), BPMAuto, BPMAuto, false},
+		{"検出できていないと自動にできない", preview(StateInit{BPM: 100}, DetectResult{Err: "x"}), BPMAuto, BPMManual, false},
+		{"プレビュー可能でなければ無効", NewState(StateInit{ImagesDir: "/m", AudioPath: "/a"}), BPMManual, BPMAuto, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := tt.s
+			if got := s.SetMode(tt.set); got != tt.wantOK || s.Mode() != tt.want {
+				t.Errorf("SetMode(%v) = %v, mode=%v, want %v, %v", tt.set, got, s.Mode(), tt.wantOK, tt.want)
+			}
+		})
+	}
+}
+
+func TestStateSetBeatsPerSwitch(t *testing.T) {
+	tests := []struct {
+		name   string
+		s      State
+		set    int
+		want   int
+		wantOK bool
+	}{
+		{"1 → 4", preview(StateInit{}, detected(128, 0)), 4, 4, true},
+		{"4 → 2", preview(StateInit{BeatsPerSwitch: 4}, detected(128, 0)), 2, 2, true},
+		{"同じ値は変わらない", preview(StateInit{BeatsPerSwitch: 2}, detected(128, 0)), 2, 2, false},
+		{"選べない値は無視", preview(StateInit{}, detected(128, 0)), 3, 1, false},
+		{"0 は無視", preview(StateInit{}, detected(128, 0)), 0, 1, false},
+		{"プレビュー可能でなければ無効", NewState(StateInit{}), 2, 1, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := tt.s
+			if got := s.SetBeatsPerSwitch(tt.set); got != tt.wantOK || s.BeatsPerSwitch() != tt.want {
+				t.Errorf("SetBeatsPerSwitch(%d) = %v, got %d, want %v, %d", tt.set, got, s.BeatsPerSwitch(), tt.wantOK, tt.want)
+			}
+		})
+	}
+}
+
+func TestStateEffectSwitches(t *testing.T) {
+	s := preview(StateInit{}, detected(128, 0))
+	for _, k := range []effect.Kind{effect.Flash, effect.Zoom, effect.Shake} {
+		if !s.EffectEnabled(k) {
+			t.Errorf("%v は最初はオン", k)
+		}
+	}
+	if s.EffectEnabled(effect.None) {
+		t.Error("None はスイッチの対象ではない")
+	}
+	if !s.SetEffectEnabled(effect.Zoom, false) || s.EffectEnabled(effect.Zoom) || !s.EffectEnabled(effect.Flash) {
+		t.Error("ズームだけがオフになるはず")
+	}
+	if s.SetEffectEnabled(effect.Zoom, false) {
+		t.Error("同じ値は変更なし")
+	}
+	if s.SetEffectEnabled(effect.None, false) {
+		t.Error("None は変えられない")
+	}
+	loading := NewState(StateInit{ImagesDir: "/m", AudioPath: "/a"})
+	if loading.SetEffectEnabled(effect.Flash, false) {
+		t.Error("プレビュー可能でなければ無効")
+	}
+}
+
+func TestStateMaskEffects(t *testing.T) {
+	all := effect.State{FlashAlpha: 0.5, Zoom: 1.1, ShakeX: 3, ShakeY: -4}
+	tests := []struct {
+		name string
+		off  []effect.Kind
+		in   effect.State
+		want effect.State
+	}{
+		{"すべてオン", nil, all, all},
+		{"フラッシュをオフ", []effect.Kind{effect.Flash}, all, effect.State{Zoom: 1.1, ShakeX: 3, ShakeY: -4}},
+		{"ズームをオフ", []effect.Kind{effect.Zoom}, all, effect.State{FlashAlpha: 0.5, Zoom: 1, ShakeX: 3, ShakeY: -4}},
+		{"シェイクをオフ", []effect.Kind{effect.Shake}, all, effect.State{FlashAlpha: 0.5, Zoom: 1.1}},
+		{"すべてオフ", []effect.Kind{effect.Flash, effect.Zoom, effect.Shake}, all, effect.State{Zoom: 1}},
+		{"何もない拍は変わらない", []effect.Kind{effect.Flash}, effect.State{Zoom: 1}, effect.State{Zoom: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := preview(StateInit{}, detected(128, 0))
+			for _, k := range tt.off {
+				s.SetEffectEnabled(k, false)
+			}
+			if got := s.MaskEffects(tt.in); got != tt.want {
+				t.Errorf("MaskEffects = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

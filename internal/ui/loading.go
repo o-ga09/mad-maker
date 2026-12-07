@@ -6,8 +6,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
-	"github.com/o-ga09/mad-maker/internal/editor"
 )
 
 // 読み込み中・エラー・プレビュー（仮）の画面の文言。
@@ -20,7 +18,6 @@ const (
 	errorTitle         = "読み込めませんでした"
 	errorNextStep      = "画像のフォルダと .mp3 / .wav を、このウィンドウにドロップし直してください。"
 	errorStays         = "アプリは終了しません。"
-	previewText        = "プレビュー可能です（編集画面は後続の Issue で作ります）"
 	detectFailedNote   = "BPM を自動で検出できなかったため、手動指定に切り替えました。"
 )
 
@@ -124,21 +121,5 @@ func (m *model) errorScreen() {
 			ui.Text(errorNextStep).Label("error-next").Style(errorBodyStyle)
 			ui.Text(errorStays).Label("error-stays").Style(errorDetailStyle)
 		})
-	})
-}
-
-// previewScreen はプレビュー可能になったときの仮の画面。編集画面は後続の Issue で作る。
-// BPM を検出できなかったときは、エラーにせず手動指定に切り替えたことと理由を出す（8.4）。
-func (m *model) previewScreen() {
-	ui.Column().Style(waitingPage).Children(func() {
-		ui.Text(previewText).Label("preview").Style(headingStyle)
-		if pb := m.state.Problem(); pb.Kind == editor.ProblemDetectFailed {
-			ui.Column().Style(s.Gap(SpaceS), s.Align(s.Center)).Children(func() {
-				ui.Text(detectFailedNote).Label("detect-note").Style(noteStyle)
-				if pb.Detail != "" {
-					ui.Text(pb.Detail).Label("detect-reason").Style(errorDetailStyle)
-				}
-			})
-		}
 	})
 }

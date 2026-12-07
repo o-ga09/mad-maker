@@ -88,7 +88,10 @@ type model struct {
 	started       bool // 起動時の読み込みを始めたか（ビルダーが再実行されても 1 回だけ）
 	imageCount    int  // 画像フォルダの画像の枚数。フォルダを受け取ったときに 1 回だけ数える
 	imageCountOK  bool
-	material      *Material // 読み込み済みの素材（編集画面が使う）
+	material      *Material           // 読み込み済みの素材（編集画面が使う）
+	thumbs        []*ui.Bitmap        // 素材パネルのサムネイル。読み込みの完了時に 1 回だけ作る（毎フレームは作らない）
+	current       int                 // 表示中の画像の番号（0 始まり）。プレビューの Issue が更新する
+	effectOn      [4]*ui.Signal[bool] // エフェクトのスイッチ（添字は effect.Kind）。状態機械へ反映する
 	progress      Progress
 	loadGen       int // 今の読み込みの世代。古い読み込みの結果を捨てるのに使う
 	cancelLoading context.CancelFunc
@@ -97,6 +100,9 @@ type model struct {
 func newModel(cfg Config) *model {
 	cfg.fillDefaults()
 	m := &model{cfg: cfg, state: editor.NewState(cfg.Init), rev: ui.NewSignal(0)}
+	for k := range m.effectOn {
+		m.effectOn[k] = ui.NewSignal(true)
+	}
 	m.countImages()
 	return m
 }
@@ -203,6 +209,11 @@ func (m *model) finishLoad(mat *Material, err error) {
 		m.state.LoadFailed(kind, err.Error())
 	} else {
 		m.material = mat
+		m.thumbs = make([]*ui.Bitmap, len(mat.Thumbs))
+		for i, t := range mat.Thumbs {
+			m.thumbs[i] = ui.NewBitmap(t)
+		}
+		m.current = 0
 		m.state.LoadSucceeded(mat.Detect)
 	}
 	m.changed()
@@ -213,7 +224,7 @@ func (m *model) pickImages() { m.pickWith(m.cfg.PickImagesDir, editor.DropImages
 func (m *model) pickAudio()  { m.pickWith(m.cfg.PickAudioFile, editor.DropAudio) }
 
 func (m *model) pickWith(pick func() (string, bool), kind editor.DropKind) {
-	if m.state.Phase() != editor.PhaseWaiting {
+	if m.state.Phase() == editor.PhaseLoading {
 		return
 	}
 	go func() {
@@ -229,6 +240,8 @@ func (m *model) pickWith(pick func() (string, bool), kind editor.DropKind) {
 func (m *model) materialName() string {
 	m.rev.Get()
 	switch {
+	case m.state.Phase() == editor.PhasePreview:
+		return filepath.Base(m.state.ImagesDir()) + " · " + filepath.Base(m.state.AudioPath())
 	case m.state.AudioPath() != "":
 		return filepath.Base(m.state.AudioPath())
 	case m.state.ImagesDir() != "":
@@ -260,8 +273,9 @@ func newRoot(cfg Config) (view func(), m *model) {
 			}
 			m.cfg.Quit()
 		})
+		m.bindKeys()
 		ui.Column().Style(pageStyle).OnFileDrop(m.drop).Children(func() {
-			Header(HeaderOptions{Material: m.materialName})
+			Header(HeaderOptions{Material: m.materialName, Actions: m.headerActions})
 			ui.Dynamic(func() {
 				m.rev.Get()
 				switch m.state.Phase() {
@@ -272,7 +286,7 @@ func newRoot(cfg Config) (view func(), m *model) {
 				case editor.PhaseError:
 					m.errorScreen()
 				default:
-					m.previewScreen()
+					m.editorScreen()
 				}
 			})
 		})

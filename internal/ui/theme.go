@@ -119,3 +119,16 @@ const (
 	CardWidth       = 360
 	FontSizeDisplay = 32
 )
+
+// 編集画面の寸法（DIP）。
+const (
+	MaterialPanelWidth = 264
+	SettingsPanelWidth = 300
+	TimelineHeight     = 224
+	PanelGap           = 8
+	PreviewMinWidth    = 480
+	ThumbCols          = 6
+	ThumbSize          = 72 // サムネイルの長い辺（画素。表示は ThumbCols 列に収まる大きさの 2 倍）
+	ThumbCell          = 34
+	FontSizeTiny       = 10
+)

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/o-ga09/mad-maker/internal/effect"
 )
 
 // Phase は画面の状態（素材待ち → 読み込み中 → プレビュー可能 / エラー）。
@@ -40,6 +42,9 @@ const (
 
 // beatsPerSwitchChoices は切り替え間隔の選択肢（拍）。
 var beatsPerSwitchChoices = [...]int{1, 2, 4}
+
+// effectKinds は effect.Kind の数（None を含む）。
+const effectKinds = int(effect.Shake) + 1
 
 // ValidBeatsPerSwitch は n が選べる切り替え間隔（1 / 2 / 4 拍）かを返す。
 func ValidBeatsPerSwitch(n int) bool {
@@ -126,6 +131,7 @@ type State struct {
 	manualSet      bool // 手動 BPM を -bpm かキー操作で決めたか
 	beatsPerSwitch int
 	detect         DetectResult
+	effectOff      [effectKinds]bool // オフにしたエフェクトの種類（添字は effect.Kind）
 }
 
 // NewState は起動時の指定から State を作る。画像フォルダと音楽ファイルが揃っていれば読み込み中から始める。
@@ -319,3 +325,55 @@ func (s *State) SettingsText() string {
 	}
 	return fmt.Sprintf("BPM mode: %s  Switch every %d beat(s)", mode, s.beatsPerSwitch)
 }
+
+// SetMode は BPM のモードを mode にする。変わったら true を返す。
+// ToggleMode と同じく、プレビュー可能なときだけ働き、検出できていないときは自動検出にできない。
+func (s *State) SetMode(mode BPMMode) bool {
+	if s.phase != PhasePreview || s.mode == mode {
+		return false
+	}
+	s.ToggleMode()
+	return s.mode == mode
+}
+
+// SetBeatsPerSwitch は切り替え間隔を n 拍（1 / 2 / 4）にする。プレビュー可能なときだけ働き、変わったら true を返す。
+func (s *State) SetBeatsPerSwitch(n int) bool {
+	if s.phase != PhasePreview || !ValidBeatsPerSwitch(n) || n == s.beatsPerSwitch {
+		return false
+	}
+	s.beatsPerSwitch = n
+	return true
+}
+
+// EffectEnabled は種類 k のエフェクトがオンかを返す（D-09）。フラッシュ・ズーム・シェイク以外は常に false。
+func (s *State) EffectEnabled(k effect.Kind) bool {
+	return k > effect.None && int(k) < effectKinds && !s.effectOff[k]
+}
+
+// SetEffectEnabled は種類 k のエフェクトをオン / オフにする。プレビュー可能なときだけ働き、変わったら true を返す。
+// 割り当て規則とシードは変えない。オフの種類が割り当てられた拍は、MaskEffects で「なし」になる。
+func (s *State) SetEffectEnabled(k effect.Kind, on bool) bool {
+	if s.phase != PhasePreview || k <= effect.None || int(k) >= effectKinds || s.effectOff[k] == !on {
+		return false
+	}
+	s.effectOff[k] = !on
+	return true
+}
+
+// MaskEffects は e のうち、オフにした種類のエフェクトを打ち消した状態を返す。
+// 1 つの拍には 1 種類のエフェクトしかないので、種類ごとの値を中立に戻せばよい。
+func (s *State) MaskEffects(e effect.State) effect.State {
+	if s.effectOff[effect.Flash] {
+		e.FlashAlpha = 0
+	}
+	if s.effectOff[effect.Zoom] {
+		e.Zoom = 1
+	}
+	if s.effectOff[effect.Shake] {
+		e.ShakeX, e.ShakeY = 0, 0
+	}
+	return e
+}
+
+// Detect は BPM の自動検出の結果。読み込みに成功するまではゼロ値。
+func (s *State) Detect() DetectResult { return s.detect }

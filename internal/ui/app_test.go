@@ -308,3 +308,9 @@ func (h *harness) set(images, audio string) {
 	h.images, h.audio = images, audio
 	h.mu.Unlock()
 }
+
+// inEditor は編集画面（設定パネル）が出ているかを返す。
+func (h *harness) inEditor() bool {
+	_, ok := h.tt.Find("settings-panel")
+	return ok
+}

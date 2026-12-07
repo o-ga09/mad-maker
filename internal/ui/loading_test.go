@@ -110,7 +110,7 @@ func TestLoadingProgress(t *testing.T) {
 	}
 
 	step <- struct{}{}
-	waitFor(t, h, func() bool { return h.tt.HasText(previewText) })
+	waitFor(t, h, func() bool { return h.inEditor() })
 	if h.tt.HasText(detectFailedNote) {
 		t.Error("検出できたのに手動指定の案内が出ている")
 	}
@@ -163,7 +163,7 @@ func TestDetectFailedGoesToPreview(t *testing.T) {
 		return &Material{Detect: editor.DetectResult{Err: "拍を検出できませんでした"}}, nil
 	})
 	h := newHarnessWith(editor.StateInit{ImagesDir: dir, AudioPath: audioPath}, func(c *Config) { c.Load = l.Load })
-	waitFor(t, h, func() bool { return h.tt.HasText(previewText) })
+	waitFor(t, h, func() bool { return h.inEditor() })
 	if h.tt.HasText(errorTitle) {
 		t.Error("BPM を検出できなくてもエラーにはしない")
 	}
@@ -184,7 +184,7 @@ func TestRedropAfterError(t *testing.T) {
 	waitFor(t, h, func() bool { return h.tt.HasText(errorTitle) })
 
 	h.tt.DropFiles(ui.Point{X: 600, Y: 400}, dir)
-	waitFor(t, h, func() bool { return h.tt.HasText(previewText) })
+	waitFor(t, h, func() bool { return h.inEditor() })
 	if l.count() != 2 || len(h.loads) != 2 {
 		t.Errorf("ドロップし直したらもう一度読み込む: loads=%d OnLoad=%d", l.count(), len(h.loads))
 	}
@@ -213,7 +213,7 @@ func TestStaleLoadIsDiscarded(t *testing.T) {
 		h.tt.Frame()
 		time.Sleep(time.Millisecond)
 	}
-	if h.tt.HasText(previewText) || !h.tt.HasText(loadingText) {
+	if h.inEditor() || !h.tt.HasText(loadingText) {
 		t.Fatalf("古い読み込みの結果を捨てていない: %q", h.tt.Texts())
 	}
 	close(gateB)
@@ -328,6 +328,9 @@ func TestDefaultLoad(t *testing.T) {
 		}
 		if len(mat.Images) != 3 || !mat.Detect.Detected || mat.Detect.BPM < 119 || mat.Detect.BPM > 121 {
 			t.Errorf("images=%d detect=%+v", len(mat.Images), mat.Detect)
+		}
+		if len(mat.Thumbs) != 3 || mat.Thumbs[0].Rect.Dx() > ThumbSize || mat.Thumbs[0].Rect.Dy() > ThumbSize {
+			t.Errorf("サムネイルは読み込み時に縮小して作る: %d 枚、%v", len(mat.Thumbs), mat.Thumbs[0].Rect)
 		}
 		prev := StageImages
 		for _, p := range got {
