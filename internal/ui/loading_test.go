@@ -63,7 +63,7 @@ func (l *loader) finished(t *testing.T) {
 }
 
 func detected() *Material {
-	return &Material{Detect: editor.DetectResult{Detected: true, BPM: 120}}
+	return editorMaterial(2, editor.DetectResult{Detected: true, BPM: 120})
 }
 
 func startedWith(t *testing.T, l *loader) {
@@ -160,7 +160,7 @@ func TestLoadErrors(t *testing.T) {
 func TestDetectFailedGoesToPreview(t *testing.T) {
 	dir, audioPath := materials(t, 1)
 	l := newLoader(func(context.Context, int, func(Progress)) (*Material, error) {
-		return &Material{Detect: editor.DetectResult{Err: "拍を検出できませんでした"}}, nil
+		return editorMaterial(2, editor.DetectResult{Err: "拍を検出できませんでした"}), nil
 	})
 	h := newHarnessWith(editor.StateInit{ImagesDir: dir, AudioPath: audioPath}, func(c *Config) { c.Load = l.Load })
 	waitFor(t, h, func() bool { return h.inEditor() })

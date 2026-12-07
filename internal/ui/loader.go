@@ -40,6 +40,8 @@ type Material struct {
 	Images []*image.RGBA
 	// Thumbs は素材パネルのサムネイル（Images と同じ順）。読み込み時に 1 回だけ縮小して作る。
 	Thumbs []*image.RGBA
+	// Names は画像のファイルパス（Images と同じ順）。プレビューには名前だけを出す。
+	Names  []string
 	Audio  *media.Audio
 	Detect editor.DetectResult
 }
@@ -97,7 +99,7 @@ func DefaultLoad(ctx context.Context, imagesDir, audioPath string, report func(P
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Material{Images: imgs, Thumbs: thumbs, Audio: a, Detect: detect(a)}, nil
+	return &Material{Images: imgs, Thumbs: thumbs, Names: paths, Audio: a, Detect: detect(a)}, nil
 }
 
 // detect は音楽から BPM とオフセットを検出する。cmd/mad-maker と同じ処理で、#45 で一本化する。

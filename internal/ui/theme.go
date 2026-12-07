@@ -132,3 +132,12 @@ const (
 	ThumbCell          = 34
 	FontSizeTiny       = 10
 )
+
+// PlayButtonSize は再生ボタン（ライムの丸）の直径（DIP）。
+const PlayButtonSize = 48
+
+// 白と黒（エフェクトのフラッシュとプレビューの余白）。
+var (
+	ColorWhite = s.Hex("#ffffff")
+	ColorBlack = s.Hex("#000000")
+)
