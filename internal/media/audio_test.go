@@ -271,3 +271,49 @@ func pcm16(t *testing.T, b []byte) int16 {
 	}
 	return v
 }
+
+// testdata/silence.mp3 は、MPEG-1 Layer III・44100Hz・モノラルの無音フレーム 20 個（417 バイト × 20、約 8KB）。
+// 外部のファイルではなく、フレームのヘッダーと 0 のデータを並べて作った（エンコーダーは使っていない）。
+// 1 フレームは 1152 サンプルなので、長さは 20 × 1152 / 44100 秒。
+func TestDecodeAudio_MP3(t *testing.T) {
+	a, err := DecodeAudio(filepath.Join("testdata", "silence.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.SampleRate != 44100 {
+		t.Errorf("SampleRate = %d, want 44100", a.SampleRate)
+	}
+	if a.Channels < 1 || a.Channels > 2 {
+		t.Errorf("Channels = %d", a.Channels)
+	}
+	want := time.Duration(20*1152) * time.Second / 44100
+	if d := a.Duration(); absDur(d-want) > 30*time.Millisecond {
+		t.Errorf("Duration = %v, want about %v", d, want)
+	}
+	mono := a.MonoSamples()
+	if len(mono) != a.Frames() {
+		t.Errorf("len(mono) = %d, want %d", len(mono), a.Frames())
+	}
+	for i, v := range mono {
+		if v != 0 {
+			t.Fatalf("無音のはずが mono[%d] = %v", i, v)
+		}
+	}
+	// 拡張子の大文字小文字を区別しない。
+	dir := t.TempDir()
+	data, err := os.ReadFile(filepath.Join("testdata", "silence.mp3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.WriteFile("SILENCE.MP3", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeAudio(filepath.Join(dir, "SILENCE.MP3")); err != nil {
+		t.Errorf("大文字の拡張子: %v", err)
+	}
+}

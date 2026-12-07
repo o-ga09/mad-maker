@@ -4,7 +4,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/o-ga09/mad-maker/internal/ui"
 )
@@ -21,10 +20,5 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// 素材の読み込みは後続の Issue。ここでは指定された素材名をヘッダーに出すだけ。
-	name := ""
-	if args.AudioPath != "" {
-		name = filepath.Base(args.AudioPath)
-	}
-	return ui.Run(ui.Config{Material: func() string { return name }})
+	return ui.Run(ui.Config{Init: args.StateInit()})
 }
