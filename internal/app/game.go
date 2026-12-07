@@ -4,6 +4,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"io/fs"
 	"log"
@@ -28,9 +29,10 @@ const (
 	WindowTitle = "mad-maker"
 )
 
-// Material は読み込み済みの素材。画像は ebiten.Image へ変換済みであること。
+// Material は読み込み済みの素材。Images は ebiten.Image へ変換済みであること。
 type Material struct {
 	Images   []*ebiten.Image
+	Sources  []image.Image // Images と同じ順の元画像。書き出しが純 Go の描画に使う
 	Player   *audio.Player
 	Duration time.Duration
 	Detect   editor.DetectResult

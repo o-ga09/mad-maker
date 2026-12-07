@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"os"
 	"strings"
@@ -14,21 +15,34 @@ import (
 
 	"github.com/o-ga09/mad-maker/internal/editor"
 	"github.com/o-ga09/mad-maker/internal/export"
+	"github.com/o-ga09/mad-maker/internal/render"
 )
 
 // exportBudget は 1 回の Update で書き出しに使う時間。残りは次の Update へ回し、画面を固めない。
 const exportBudget = 8 * time.Millisecond
 
-// exportJob は実行中の書き出し。フレームの描画と ReadPixels は Ebitengine のループ内（Update）で行う。
+// exportJob は実行中の書き出し。フレームは純 Go の render で image.RGBA に描き、Ebitengine の描画は使わない。
 type exportJob struct {
 	sess      *export.Session
 	opts      export.Options
 	total     int
 	next      int
-	img       *ebiten.Image
-	pix       []byte
-	finishing bool // 全フレームを渡し、ffmpeg の終了待ち
+	rend      *render.Renderer
+	frame     *image.RGBA   // 描画先。フレームごとに再利用する
+	srcs      []*image.RGBA // 素材の画像。使うときに 1 回だけ変換する
+	finishing bool          // 全フレームを渡し、ffmpeg の終了待ち
 	done      chan error
+}
+
+// source は index 番目の素材を描画用の *image.RGBA にして返す。変換は最初に使うときの 1 回だけ。
+func (j *exportJob) source(m *Material, index int) *image.RGBA {
+	if j.srcs == nil {
+		j.srcs = make([]*image.RGBA, len(m.Sources))
+	}
+	if j.srcs[index] == nil {
+		j.srcs[index] = render.ToRGBA(m.Sources[index])
+	}
+	return j.srcs[index]
 }
 
 func newExportJob(sess *export.Session, opts export.Options, duration time.Duration) *exportJob {
@@ -36,8 +50,8 @@ func newExportJob(sess *export.Session, opts export.Options, duration time.Durat
 		sess:  sess,
 		opts:  opts,
 		total: export.TotalFrames(duration, opts.FPS),
-		img:   ebiten.NewImage(opts.Width, opts.Height),
-		pix:   make([]byte, opts.Width*opts.Height*4),
+		rend:  render.New(),
+		frame: image.NewRGBA(image.Rect(0, 0, opts.Width, opts.Height)),
 		done:  make(chan error, 1),
 	}
 }
@@ -53,17 +67,19 @@ func (g *Game) stepExport() (finished bool, err error) {
 			return false, nil
 		}
 	}
+	if len(g.mat.Sources) != len(g.mat.Images) {
+		return true, errors.New("書き出し用の元画像がありません（Material.Sources）")
+	}
 	bpm, offset := g.state.Params()
 	deadline := time.Now().Add(exportBudget)
 	for j.next < j.total {
-		// プレビューと同じ editor.FrameAt・描画関数・シードを使う。
+		// プレビューと同じ editor.FrameAt・シードを使う。
 		f, err := editor.FrameAt(g.tl, bpm, offset, g.mat.Duration, export.FrameTime(j.next, j.opts.FPS))
 		if err != nil {
 			return true, fmt.Errorf("フレーム %d の計算に失敗: %w", j.next, err)
 		}
-		g.rend.draw(j.img, g.mat.Images[f.ImageIndex], f.Effect)
-		j.img.ReadPixels(j.pix)
-		if err := j.sess.WriteFrame(j.pix); err != nil {
+		j.rend.Draw(j.frame, j.source(g.mat, f.ImageIndex), f.Effect)
+		if err := j.sess.WriteFrame(j.frame.Pix); err != nil {
 			return true, err
 		}
 		j.next++

@@ -9,7 +9,7 @@ import (
 	"github.com/o-ga09/mad-maker/internal/effect"
 )
 
-// renderer は 1 フレームの画像とエフェクトを描く。プレビューと書き出しで同じものを使い、見た目を一致させる。
+// renderer はプレビュー用に 1 フレームの画像とエフェクトを描く。書き出しは純 Go の render を使い、配置と変換の計算（editor）を共有する。
 type renderer struct {
 	white   *ebiten.Image
 	op      ebiten.DrawImageOptions

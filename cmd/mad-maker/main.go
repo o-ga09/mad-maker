@@ -78,6 +78,7 @@ func load(actx *audio.Context, imagesDir, audioPath string) (*app.Material, erro
 	}
 	return &app.Material{
 		Images:   images,
+		Sources:  imgs,
 		Player:   actx.NewPlayerFromBytes(a.PCM),
 		Duration: a.Duration(),
 		Detect:   detect(a),
