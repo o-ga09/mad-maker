@@ -1,7 +1,6 @@
-package app
+package editor
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -279,24 +278,5 @@ func TestStateCycleBeatsPerSwitch(t *testing.T) {
 		if !s.CycleBeatsPerSwitch() || s.BeatsPerSwitch() != want {
 			t.Fatalf("BeatsPerSwitch = %d, want %d", s.BeatsPerSwitch(), want)
 		}
-	}
-}
-
-func TestScreenText(t *testing.T) {
-	s := NewState(StateInit{})
-	s.Drop(imgs)
-	got := ScreenText(&s)
-	for _, want := range []string{"Drop", "images", "(waiting)"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("ScreenText に %q がない: %q", want, got)
-		}
-	}
-	s.Drop(music)
-	if got := ScreenText(&s); !strings.Contains(got, "Loading") {
-		t.Errorf("読み込み中の表示がない: %q", got)
-	}
-	s.LoadFailed(ProblemNoImages, "")
-	if got := ScreenText(&s); !strings.Contains(got, "No images") {
-		t.Errorf("エラーの表示がない: %q", got)
 	}
 }

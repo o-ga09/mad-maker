@@ -12,6 +12,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
+	"github.com/o-ga09/mad-maker/internal/editor"
 	"github.com/o-ga09/mad-maker/internal/export"
 )
 
@@ -55,8 +56,8 @@ func (g *Game) stepExport() (finished bool, err error) {
 	bpm, offset := g.state.Params()
 	deadline := time.Now().Add(exportBudget)
 	for j.next < j.total {
-		// プレビューと同じ FrameAt・描画関数・シードを使う。
-		f, err := FrameAt(g.tl, bpm, offset, g.mat.Duration, export.FrameTime(j.next, j.opts.FPS))
+		// プレビューと同じ editor.FrameAt・描画関数・シードを使う。
+		f, err := editor.FrameAt(g.tl, bpm, offset, g.mat.Duration, export.FrameTime(j.next, j.opts.FPS))
 		if err != nil {
 			return true, fmt.Errorf("フレーム %d の計算に失敗: %w", j.next, err)
 		}
@@ -101,23 +102,23 @@ func (g *Game) requestExport() {
 // updateExport は確認中の Y / N / Enter の処理と、書き出し中の進行。
 func (g *Game) updateExport() {
 	switch g.flow.Phase() {
-	case ExportConfirm:
+	case editor.ExportConfirm:
 		if inpututil.IsKeyJustPressed(ebiten.KeyY) || inpututil.IsKeyJustPressed(ebiten.KeyEnter) ||
 			inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter) {
 			g.applyExportAction(g.flow.Answer(true))
 		} else if inpututil.IsKeyJustPressed(ebiten.KeyN) {
 			g.applyExportAction(g.flow.Answer(false))
 		}
-	case ExportRunning:
+	case editor.ExportRunning:
 		g.progressExport()
 	}
 }
 
-func (g *Game) applyExportAction(a ExportAction) {
+func (g *Game) applyExportAction(a editor.ExportAction) {
 	switch a {
-	case ExportStart:
+	case editor.ExportStart:
 		g.startExport()
-	case ExportAbort:
+	case editor.ExportAbort:
 		if g.job != nil {
 			g.job.sess.Abort()
 			g.job = nil
@@ -172,9 +173,9 @@ func (g *Game) failExport(err error, screenText string) {
 func (g *Game) drawExportOverlay(screen *ebiten.Image) {
 	var text string
 	switch g.flow.Phase() {
-	case ExportConfirm:
+	case editor.ExportConfirm:
 		text = ExportConfirmText
-	case ExportRunning:
+	case editor.ExportRunning:
 		if g.job != nil {
 			text = ExportProgressText(g.job.next, g.job.total)
 		}

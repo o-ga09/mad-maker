@@ -4,20 +4,22 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/o-ga09/mad-maker/internal/editor"
 )
 
 // 画面の文字は ebitenutil.DebugPrint で描くため ASCII のみ。日本語の詳細は標準エラーに出す。
 
 // ProblemText は問題を画面に出す文字列にする。問題がなければ空。
-func ProblemText(p Problem) string {
+func ProblemText(p editor.Problem) string {
 	switch p.Kind {
-	case ProblemUnsupportedFile:
+	case editor.ProblemUnsupportedFile:
 		return "Unsupported file. Drop a folder of images or an .mp3 / .wav file."
-	case ProblemNoImages:
+	case editor.ProblemNoImages:
 		return "No images found in the folder (.png / .jpg / .jpeg)."
-	case ProblemLoadFailed:
+	case editor.ProblemLoadFailed:
 		return "Failed to load the files. They may be broken."
-	case ProblemDetectFailed:
+	case editor.ProblemDetectFailed:
 		return "BPM detection failed. Set the BPM manually."
 	}
 	return ""
@@ -36,14 +38,14 @@ func nameOrMissing(path string) string {
 }
 
 // ScreenText は素材待ち・読み込み中・エラーの画面に出す文字列を返す。プレビューでは使わない。
-func ScreenText(s *State) string {
+func ScreenText(s *editor.State) string {
 	var b strings.Builder
 	switch s.Phase() {
-	case PhaseWaiting:
+	case editor.PhaseWaiting:
 		b.WriteString("Drop a folder of images and an .mp3 / .wav file onto this window.\n\n")
-	case PhaseLoading:
+	case editor.PhaseLoading:
 		b.WriteString("Loading...\n\n")
-	case PhaseError:
+	case editor.PhaseError:
 		b.WriteString("Error. Drop the files again.\n\n")
 	}
 	b.WriteString(MaterialStatus(s.ImagesDir(), s.AudioPath()))

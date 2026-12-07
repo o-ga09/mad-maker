@@ -1,6 +1,4 @@
-package app
-
-import "fmt"
+package editor
 
 // ExportPhase は書き出しの進行状態。
 type ExportPhase int
@@ -22,7 +20,7 @@ const (
 	ExportAbort                     // 書き出しを中止して途中のファイルを削除する
 )
 
-// ExportFlow は E キーから書き出しまでの状態遷移（D-06）。Ebitengine に依存しない。
+// ExportFlow は E キーから書き出しまでの状態遷移（D-06）。
 type ExportFlow struct {
 	phase ExportPhase
 }
@@ -78,16 +76,3 @@ func (f *ExportFlow) Finish() {
 		f.phase = ExportIdle
 	}
 }
-
-// 画面の文字は ebitenutil.DebugPrint で描くため ASCII のみ。
-
-// ExportConfirmText は上書き確認ダイアログの文字列。
-const ExportConfirmText = "The output file already exists.\nOverwrite it?\n\n[Y / Enter] Overwrite    [N / Esc] Cancel"
-
-// ExportProgressText は書き出し中の進捗の文字列。
-func ExportProgressText(done, total int) string {
-	return fmt.Sprintf("Exporting... %d / %d frames  (Esc: cancel)", done, total)
-}
-
-// ExportFFmpegMissingText は ffmpeg が見つからないときに画面へ出す文字列。
-const ExportFFmpegMissingText = "ffmpeg not found. Install it and add it to PATH (brew install ffmpeg / sudo apt install ffmpeg / winget install ffmpeg)."
