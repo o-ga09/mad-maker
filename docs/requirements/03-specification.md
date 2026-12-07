@@ -67,11 +67,12 @@ internal/app/         現行の Ebitengine 版。移行が終わったら削除�
 ### 3.2 音楽ファイル（FR-02 / #6）
 
 - 入力：ファイルのパス
-- 対応形式：`.mp3` / `.wav`（拡張子で判定）。デコードは MyGo の `audio.NewDecoder`（mp3 は `audio/mp3` を blank import）を使う。現行の `internal/media` は Ebitengine の `audio/mp3` / `audio/wav` を使っており、置き換えは #38 で行う（ADR 0002 の 3 章。#38）。
-- サンプルレート：現行は Ebitengine の `audio.Context` に合わせて 44100Hz または 48000Hz にリサンプルしている。MyGo の `audio.NewDecoder` に再サンプリングがあるかは**未確認**（ADR 0002）。必要かどうかと方法は #38 で確かめて決める（未決定）。
+- 対応形式：`.mp3` / `.wav`（拡張子で判定）。デコードは MyGo の `audio.NewDecoder`（mp3 は `audio/mp3` を blank import。`internal/media`、#38）を使う。
+- サンプルレート（#38 で決定）：**元のレートのまま保持し、変換しない**。MyGo の `audio.Player` が出力のレートへ変換する（`audio/resample.go`）ので、デコード側でのリサンプリングは不要。BPM 検出（`beat.DetectBPM`）にも元のレートを渡す。Ebitengine 版のアプリ（移行中）だけが 48000Hz の PCM を必要とするため、`Audio.PCM(rate)` が線形補間で変換する（#45 で削除）。
 - 提供する情報：
   - 曲の長さ（`time.Duration`）
-  - 解析用のモノラルのサンプル列（値の範囲 -1〜1）。MyGo のデコーダーはインターリーブの float32 を返す（ADR 0002 で確認）ので、チャンネルの平均をとって `beat.DetectBPM` が取る `[]float64` にする。
+  - 解析用のモノラルのサンプル列（値の範囲 -1〜1）。MyGo のデコーダーはインターリーブの float32 を返す（ADR 0002 で確認）。`Audio.MonoSamples` がチャンネルの平均をとる。呼び出し側が `beat.DetectBPM` の `[]float64` に変換する。
+  - 再生用の `audio.Player`（`Audio.NewPlayer`）。デコード済みのサンプルを共有し、ファイルは開き直さない。
 - エラー：対応していない形式、壊れたファイル。
 
 ## 4. BPM
