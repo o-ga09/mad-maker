@@ -113,3 +113,9 @@ const (
 	HeaderHeight = 64
 	LogoSize     = 36
 )
+
+// 素材待ち画面の寸法・文字の大きさ（DIP）。
+const (
+	CardWidth       = 360
+	FontSizeDisplay = 32
+)

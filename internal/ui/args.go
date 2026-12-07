@@ -38,3 +38,8 @@ func ParseArgs(args []string, out io.Writer) (Args, error) {
 	}
 	return a, nil
 }
+
+// StateInit は引数から状態機械の起動時の指定を作る。
+func (a Args) StateInit() editor.StateInit {
+	return editor.StateInit{ImagesDir: a.ImagesDir, AudioPath: a.AudioPath, BPM: a.BPM, BeatsPerSwitch: a.BeatsPerSwitch}
+}
