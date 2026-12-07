@@ -1,0 +1,19 @@
+{
+  "name": "mad-maker",
+  "slug": "mad-maker",
+  "identifier": "io.github.o-ga09.mad-maker",
+  "version": "0.1.0",
+  "copyright": "© 2026 o-ga09",
+  "publisher": "o-ga09",
+  "license": "LicenseRef-All-Rights-Reserved",
+  "icon": "resources/icon.png",
+  "main": "./cmd/mad-maker",
+  "out": "build",
+  "linux": {
+    "maintainer": "o-ga09",
+    "comment": "画像と音楽から、ビートに合わせて切り替わる MAD 動画を作る",
+    "categories": ["AudioVideo", "Video"],
+    "command": "mad-maker",
+    "webview": false
+  }
+}
