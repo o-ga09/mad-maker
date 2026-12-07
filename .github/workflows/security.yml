@@ -54,14 +54,6 @@ jobs:
             echo "::notice::go.mod が無いため govulncheck をスキップします"
           fi
 
-      - name: Install Ebitengine dependencies
-        if: steps.detect.outputs.go == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libgl1-mesa-dev libxcursor-dev libxi-dev \
-            libxinerama-dev libxrandr-dev libxxf86vm-dev
-
       - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
         if: steps.detect.outputs.go == 'true'
         with:
@@ -113,14 +105,6 @@ jobs:
         if: matrix.language == 'go' && steps.detect.outputs.run == 'true'
         with:
           go-version-file: go.mod
-
-      - name: Install Ebitengine dependencies
-        if: matrix.language == 'go' && steps.detect.outputs.run == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libgl1-mesa-dev libxcursor-dev libxi-dev \
-            libxinerama-dev libxrandr-dev libxxf86vm-dev
 
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: steps.detect.outputs.run == 'true'

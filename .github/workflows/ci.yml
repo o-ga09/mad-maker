@@ -41,18 +41,22 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # Ebitengine のビルド・テストに必要な X11 / OpenGL / ALSA の開発パッケージ
-      - name: Install Ebitengine dependencies
-        if: steps.detect.outputs.go == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libgl1-mesa-dev libxcursor-dev libxi-dev \
-            libxinerama-dev libxrandr-dev libxxf86vm-dev xvfb
-
       - name: Build
         if: steps.detect.outputs.go == 'true'
         run: go build ./...
+
+      # MyGo は純 Go（cgo なし）なので、Linux 上から macOS・Windows 向けにもビルドできる。
+      # ビルドが通ることだけを確かめる（実機での起動は確かめない）。
+      - name: Cross build (cgo disabled)
+        if: steps.detect.outputs.go == 'true'
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in darwin/arm64 darwin/amd64 windows/amd64 windows/arm64 linux/arm64; do
+            echo "::group::$target"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./...
+            echo "::endgroup::"
+          done
 
       # gosec（SAST）も golangci-lint の中で実行する（.golangci.yml）
       - name: Lint
@@ -65,4 +69,6 @@ jobs:
 
       - name: Test
         if: steps.detect.outputs.go == 'true'
-        run: xvfb-run --auto-servernum go test -race ./...
+        # MyGo のテスター（ui.NewTester）はウィンドウも GPU も使わないので、xvfb は要らない（ADR 0002）。
+        # -race は cgo が要るが、GitHub のランナーには gcc がある。
+        run: go test -race ./...
