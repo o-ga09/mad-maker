@@ -6,7 +6,8 @@
 ## プロジェクト概要
 
 - mad-maker：画像と音楽を入れると、ビートに合わせて切り替わる MAD 動画を作るアプリ
-- MVP：Go + Ebitengine（または guigui）のデスクトップアプリ
+- MVP：Go + MyGo（`github.com/egoist/mygo`）のデスクトップアプリ。方針は `docs/adr/0002-ui-mygo.md`、画面デザインは `docs/design/README.md`
+- 移行中：現行の UI は Ebitengine（`internal/app`）のままで、MyGo への移行は #35〜#48 で進める。`internal/app` は移行完了後（#45）に削除するまで残す。上の記述は移行後の目標
 - 次の段階：WebAssembly でブラウザ版
 - ライセンス：All Rights Reserved（外部コードの貼り付け・ライセンス不明なアセットの追加は禁止）
 
@@ -15,7 +16,7 @@
 | 目的 | コマンド |
 | --- | --- |
 | ビルド | `go build ./...` |
-| テスト | `go test -race ./...`（Linux CI では `xvfb-run` 経由） |
+| テスト | `go test -race ./...`（現行の Linux CI は `xvfb-run` 経由。MyGo のテスターは xvfb も GPU も要らなかったが、CI の Linux に必要な共有ライブラリと `-race` での動作は未確認。ADR 0002「未検証の事項」。確認できるまで CI は現状のまま） |
 | lint（gosec による SAST を含む） | `golangci-lint run` |
 | 脆弱性チェック | `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` |
 | フォーマット | `gofmt -w .`（golangci-lint の formatter でも検査される） |
@@ -36,7 +37,7 @@ CI では次のセキュリティ検査も走る（`.github/workflows/security.y
 
 - Go の標準的なスタイル（Effective Go / Go Code Review Comments）に従う。
 - エラーは握りつぶさない。`fmt.Errorf("...: %w", err)` で文脈を付けて返す。
-- 描画・音声などの Ebitengine 依存は薄い層に閉じ込め、ビート検出・タイムライン計算などのロジックは Ebitengine 抜きでテストできるようにする。
+- 描画・音声などの MyGo 依存は `internal/ui` に閉じ込め、ビート検出・タイムライン計算・画面の状態遷移などのロジックは MyGo 抜きでテストできるようにする（ADR 0002）。移行が終わるまでは現行の `internal/app`（Ebitengine）に MyGo の依存を入れない。MyGo の画面は `internal/ui` に新規で書く。
 - テストはテーブル駆動を基本とする。振る舞いを追加・変更するときは、先に失敗するテストを書く（TDD）。
 - 1 PR = 1 Issue。Issue の「対象範囲」に書かれていないファイルは変更しない。
 
