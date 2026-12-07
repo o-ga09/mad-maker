@@ -1,13 +1,14 @@
 package ui
 
 import (
+	"context"
 	"image/color"
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -55,6 +56,7 @@ func materials(t *testing.T, n int) (dir, audio string) {
 }
 
 type harness struct {
+	m      *model
 	tt     *ui.Tester
 	quits  int
 	loads  [][2]string
@@ -64,7 +66,10 @@ type harness struct {
 	asked  chan struct{} // ダイアログが呼ばれるたびに 1 つ送る
 }
 
-func newHarness(init editor.StateInit) *harness {
+func newHarness(init editor.StateInit) *harness { return newHarnessWith(init, nil) }
+
+// newHarnessWith は設定を modify で変えられる newHarness。Load の既定は、中止されるまで終わらない偽の読み込み。
+func newHarnessWith(init editor.StateInit, modify func(*Config)) *harness {
 	h := &harness{asked: make(chan struct{}, 8)}
 	cfg := Config{
 		Init:          init,
@@ -76,8 +81,17 @@ func newHarness(init editor.StateInit) *harness {
 			return len(entries), err
 		},
 		OnLoad: func(i, a string) { h.loads = append(h.loads, [2]string{i, a}) },
+		Load: func(ctx context.Context, _, _ string, _ func(Progress)) (*Material, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
 	}
-	h.tt = ui.NewTester(Root(cfg), WindowWidth, WindowHeight)
+	if modify != nil {
+		modify(&cfg)
+	}
+	view, m := newRoot(cfg)
+	h.m = m
+	h.tt = ui.NewTester(view, WindowWidth, WindowHeight)
 	h.tt.Frame()
 	return h
 }
@@ -227,9 +241,9 @@ func TestPickDialog(t *testing.T) {
 // waitFor はダイアログの goroutine が結果を戻すのを、フレームを進めて待つ。
 func waitFor(t *testing.T, h *harness, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 200 && !cond(); i++ {
+	for i := 0; i < 3000 && !cond(); i++ {
 		h.tt.Frame()
-		runtime.Gosched()
+		time.Sleep(time.Millisecond)
 	}
 	if !cond() {
 		t.Fatalf("条件を満たさない: %q", h.tt.Texts())
@@ -263,6 +277,8 @@ func TestContrast(t *testing.T) {
 		{"待機中ラベル", ColorTextMuted, ColorCard},
 		{"本文 / カード", ColorText, ColorCard},
 		{"エラー / エラー背景", ColorError, ColorErrorBg},
+		{"本文 / エラー背景", ColorText, ColorErrorBg},
+		{"補助 / エラー背景", ColorTextMuted, ColorErrorBg},
 	}
 	for _, p := range pairs {
 		if got := contrast(p.fg, p.bg); got < 4.5 {
