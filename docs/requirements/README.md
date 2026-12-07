@@ -32,12 +32,25 @@ mad-maker の「何を作るか」をまとめたドキュメント。Issue（#2
 
 ### UI の MyGo への移行（ADR 0002）
 
-要件の ID は変わらない。UI の実装先と画面デザインが変わるため、次の Issue で移行する。
 
-| 内容 | Issue |
+要件の ID は変わらない。UI の実装先と画面デザインが変わったため、次の Issue で移行した（すべて完了）。
+
+| 内容 | Issue | 状態 |
+| --- | --- | --- |
+| ADR 0002（方針）、本ドキュメントと CLAUDE.md・README の更新 | #33、#34 | 完了（ADR 0002 は採用） |
+| `internal/editor` への切り出し、`internal/render`（純 Go 描画） | #35、#36 | 完了 |
+| MyGo の導入・テーマ、音声デコード・再生の切り替え | #37、#38 | 完了 |
+| 画面：素材待ち、読み込み中・エラー、編集画面、プレビュー、タイムライン、書き出しダイアログ | #39、#40、#41、#42、#43、#44 | 完了 |
+| Ebitengine 版の削除、CI、配布物、ドキュメントの仕上げ | #45、#46、#47、#48 | 完了 |
+
+要件ごとの、いまの実装先（MyGo 版）は次のとおり。
+
+| 要件 ID | 実装 |
 | --- | --- |
-| ADR 0002（方針）、本ドキュメントと CLAUDE.md・README の更新 | #33、#34 |
-| `internal/editor` への切り出し、`internal/render`（純 Go 描画） | #35、#36 |
-| MyGo の導入・テーマ、音声デコード・再生の切り替え | #37、#38 |
-| 画面：素材待ち、読み込み中・エラー、編集画面、プレビュー、タイムライン、書き出しダイアログ | #39、#40、#41、#42、#43、#44 |
-| Ebitengine 版の削除、CI、配布物、ドキュメントの仕上げ | #45、#46、#47、#48 |
+| FR-01、FR-02 | `internal/media`、素材待ち画面（`internal/ui/waiting.go`） |
+| FR-03、FR-04 | `internal/beat`、`internal/editor`（状態機械）、設定パネル（`internal/ui/editor.go`、`controls.go`） |
+| FR-05、FR-06 | `internal/timeline`、`internal/effect`、タイムライン（`internal/ui/timeline.go`） |
+| FR-07 | プレビューと再生（`internal/ui/preview.go`、`playback.go`） |
+| FR-08 | `internal/ui`（素材待ち・読み込み中・エラー・編集画面） |
+| FR-09 | `internal/export`、`internal/render`、書き出しダイアログ（`internal/ui/export.go`） |
+| NFR-01〜NFR-08 | 全体。確認の状況は [ADR 0002 の「実装後の結果」](../adr/0002-ui-mygo.md) |
