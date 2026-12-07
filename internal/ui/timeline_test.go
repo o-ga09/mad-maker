@@ -216,3 +216,24 @@ func TestDefaultLoadComputesPeaksOnce(t *testing.T) {
 		t.Errorf("クリック音の振幅が波形に出ていない: %v", mx)
 	}
 }
+
+// ボタンを押さずにタイムラインの上を動かしても（ホバー）、シークしない。
+func TestTimelineHoverDoesNotSeek(t *testing.T) {
+	h := newEditor(t, timelineMaterial(10))
+	cv := canvasRect(t, h)
+	h.tr.setPos(2 * time.Second)
+	for _, f := range []float32{0.1, 0.4, 0.8} {
+		h.tt.MoveTo(ui.Point{X: cv.X + cv.W*f, Y: cv.Y + cv.H - 6})
+		if err := h.tt.Hover("timeline-canvas"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.tr.Position(); got != 2*time.Second {
+		t.Errorf("ホバーでシークした: %v", got)
+	}
+	// 右ボタン（Button != 0）の押下ではシークしない。
+	h.tt.RightClickAt(ui.Point{X: cv.X + cv.W*0.5, Y: cv.Y + cv.H - 6})
+	if got := h.tr.Position(); got != 2*time.Second {
+		t.Errorf("右クリックでシークした: %v", got)
+	}
+}

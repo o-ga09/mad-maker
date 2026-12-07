@@ -230,3 +230,35 @@ func TestPeakRange(t *testing.T) {
 		}
 	}
 }
+
+// 100 で割り切れないサンプルレートでも、バケットの時間軸は PeakRange の前提（ちょうど 1 秒あたり perSecond 個）と一致する。
+func TestPeaksTimeAxisNonDivisibleRate(t *testing.T) {
+	const perSecond = 100
+	for _, rate := range []int{22050, 11025, 44100, 48000, 32000} {
+		for _, at := range []time.Duration{0, 1230 * time.Millisecond, 59*time.Second + 999*time.Millisecond, 4*time.Minute + 59*time.Second} {
+			frames := rate * 300 // 5 分
+			samples := make([]float32, frames)
+			frame := int(int64(at) * int64(rate) / int64(time.Second))
+			samples[frame] = 0.7 // この時刻にだけパルスがある
+			peaks := Peaks(samples, 1, rate, perSecond)
+			if want := (int64(frames)*perSecond + int64(rate) - 1) / int64(rate); int64(len(peaks)) != want {
+				t.Fatalf("%dHz: len = %d, want %d", rate, len(peaks), want)
+			}
+			// パルスの時刻を含む 10ms の範囲で見つかり、その前後の範囲（隣のバケットの外）では見つからない。
+			bucket := time.Second / perSecond
+			at = time.Duration(int64(frame) * int64(time.Second) / int64(rate)) // パルスのフレームの時刻
+			start := at.Truncate(bucket)
+			if got := PeakRange(peaks, perSecond, start, start+bucket); got != 0.7 {
+				t.Errorf("%dHz %v: パルスの範囲で %v（0.7 のはず。時間軸がずれている）", rate, at, got)
+			}
+			if got := PeakRange(peaks, perSecond, start+bucket, start+2*bucket); got != 0 {
+				t.Errorf("%dHz %v: 次の範囲に漏れている: %v", rate, at, got)
+			}
+			if start >= bucket {
+				if got := PeakRange(peaks, perSecond, start-bucket, start); got != 0 {
+					t.Errorf("%dHz %v: 前の範囲に漏れている: %v", rate, at, got)
+				}
+			}
+		}
+	}
+}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"image/color"
 	"math"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/o-ga09/mad-maker/internal/editor"
+	"github.com/o-ga09/mad-maker/internal/export"
 	"github.com/o-ga09/mad-maker/internal/media"
 )
 
@@ -57,22 +59,25 @@ func materials(t *testing.T, n int) (dir, audio string) {
 }
 
 type harness struct {
-	tr     *fakeTransport
-	m      *model
-	tt     *ui.Tester
-	quits  int
-	loads  [][2]string
-	mu     sync.Mutex
-	images string // 選択ダイアログが返す値（空ならキャンセル）。ダイアログは別 goroutine から呼ばれるので mu で守る
-	audio  string
-	asked  chan struct{} // ダイアログが呼ばれるたびに 1 つ送る
+	exp        *fakeExport
+	destExists bool
+	exportErr  error
+	tr         *fakeTransport
+	m          *model
+	tt         *ui.Tester
+	quits      int
+	loads      [][2]string
+	mu         sync.Mutex
+	images     string // 選択ダイアログが返す値（空ならキャンセル）。ダイアログは別 goroutine から呼ばれるので mu で守る
+	audio      string
+	asked      chan struct{} // ダイアログが呼ばれるたびに 1 つ送る
 }
 
 func newHarness(init editor.StateInit) *harness { return newHarnessWith(init, nil) }
 
 // newHarnessWith は設定を modify で変えられる newHarness。Load の既定は、中止されるまで終わらない偽の読み込み。
 func newHarnessWith(init editor.StateInit, modify func(*Config)) *harness {
-	h := &harness{asked: make(chan struct{}, 8), tr: &fakeTransport{}}
+	h := &harness{asked: make(chan struct{}, 8), tr: &fakeTransport{}, exp: &fakeExport{}}
 	cfg := Config{
 		Init:          init,
 		Quit:          func() { h.quits++ },
@@ -84,6 +89,9 @@ func newHarnessWith(init editor.StateInit, modify func(*Config)) *harness {
 		},
 		OnLoad:       func(i, a string) { h.loads = append(h.loads, [2]string{i, a}) },
 		NewTransport: func(*media.Audio) Transport { return h.tr },
+		FindFFmpeg:   func() (string, error) { return "ffmpeg", nil },
+		StartExport:  func(o export.Options) (ExportSession, error) { return h.startExport(o) },
+		FileExists:   func(string) (bool, error) { return h.destExists, nil },
 		Load: func(ctx context.Context, _, _ string, _ func(Progress)) (*Material, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -365,3 +373,60 @@ func benchMaterials(b *testing.B) (dir, audio string) {
 }
 
 type mediaAudio = media.Audio
+
+// fakeExport は偽の書き出しセッション。書き込まれたフレーム数を数え、release が閉じるまで 1 フレームごとに待てる。
+type fakeExport struct {
+	mu       sync.Mutex
+	frames   int
+	finished bool
+	aborted  int
+	gate     chan struct{} // nil でなければ、WriteFrame のたびにここから 1 つ受け取るまで待つ
+	opts     export.Options
+	failWith error
+}
+
+func (f *fakeExport) WriteFrame(pix []byte) error {
+	if f.gate != nil {
+		if _, ok := <-f.gate; !ok {
+			return errors.New("中止")
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.aborted > 0 {
+		return errors.New("中止")
+	}
+	if len(pix) != f.opts.Width*f.opts.Height*4 {
+		return errors.New("フレームの大きさが違う")
+	}
+	f.frames++
+	return f.failWith
+}
+
+func (f *fakeExport) Finish() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.finished = true
+	return nil
+}
+
+func (f *fakeExport) Abort() {
+	f.mu.Lock()
+	f.aborted++
+	gate := f.gate
+	f.mu.Unlock()
+	if gate != nil {
+		defer func() { _ = recover() }() // すでに閉じていてもよい
+		close(gate)
+	}
+}
+
+func (f *fakeExport) written() int { f.mu.Lock(); defer f.mu.Unlock(); return f.frames }
+
+func (h *harness) startExport(o export.Options) (ExportSession, error) {
+	if h.exportErr != nil {
+		return nil, h.exportErr
+	}
+	h.exp.opts = o
+	return h.exp, nil
+}

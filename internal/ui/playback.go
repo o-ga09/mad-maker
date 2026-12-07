@@ -10,7 +10,7 @@ import (
 
 // togglePlay は再生 / 一時停止（Space と再生ボタン）。曲の終わりまで再生し終えていたら、先頭から再生する。
 func (m *model) togglePlay() {
-	if m.tr == nil || m.state.Phase() != editor.PhasePreview {
+	if m.tr == nil || m.state.Phase() != editor.PhasePreview || m.exportActive() {
 		return
 	}
 	if m.playing.Peek() {
@@ -65,7 +65,7 @@ func (m *model) finishPlayback() {
 
 // seekBy は 5 秒戻る・進む（← / →）。SeekTarget で [0, 曲の長さ] に収め、曲の終わりに達したら停止する（D-04）。
 func (m *model) seekBy(delta time.Duration) {
-	if m.tr == nil || m.state.Phase() != editor.PhasePreview {
+	if m.tr == nil || m.state.Phase() != editor.PhasePreview || m.exportActive() {
 		return
 	}
 	target, _ := editor.SeekTarget(m.tr.Position(), delta, m.duration())
@@ -74,6 +74,9 @@ func (m *model) seekBy(delta time.Duration) {
 
 // seekTo は target（0〜曲の長さ）へ移る。曲の終わりに達したら停止する（D-04）。タイムラインのクリック / ドラッグ（D-10）もここを通る。
 func (m *model) seekTo(target time.Duration) {
+	if m.exportActive() {
+		return
+	}
 	target = min(max(target, 0), m.duration())
 	m.tr.Seek(target)
 	m.setPos(target)

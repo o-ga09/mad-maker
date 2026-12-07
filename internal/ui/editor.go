@@ -120,9 +120,8 @@ func (m *model) headerActions() {
 		ui.ButtonBase().Label(replaceButton).Style(headerButton, s.Background(ColorCard), s.BorderWidth(1), s.BorderColor(ColorDividerStrong)).OnClick(m.pickImages).Children(func() {
 			ui.Text(replaceButton).Style(s.TextColor(ColorText), s.FontSize(FontSizeBody))
 		})
-		// 書き出しは後続の Issue。ここでは無効表示（アクセントを薄くして、押せないことを示す）。
-		ui.ButtonBase().Label(exportButton).Style(headerButton, s.Background(ColorCard), s.BorderWidth(1), s.BorderColor(ColorAccent)).Disabled(true).Children(func() {
-			ui.Text(exportButton).Style(s.TextColor(ColorTextMuted), s.FontSize(FontSizeBody))
+		ui.ButtonBase().Label(exportButton).Style(headerButton, s.Background(ColorAccent)).Disabled(m.exportActive()).OnClick(m.act(m.requestExport)).Children(func() {
+			ui.Text(exportButton).Style(s.TextColor(ColorOnAccent), s.FontSize(FontSizeBody), s.FontWeight(WeightBold))
 		})
 	})
 }
