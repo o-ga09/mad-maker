@@ -14,6 +14,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
+	"github.com/o-ga09/mad-maker/internal/editor"
 	"github.com/o-ga09/mad-maker/internal/media"
 	"github.com/o-ga09/mad-maker/internal/timeline"
 )
@@ -32,7 +33,7 @@ type Material struct {
 	Images   []*ebiten.Image
 	Player   *audio.Player
 	Duration time.Duration
-	Detect   DetectResult
+	Detect   editor.DetectResult
 }
 
 // Loader は画像フォルダと音楽ファイルを読み込む。別 goroutine から呼ばれる。
@@ -42,7 +43,7 @@ type Loader func(imagesDir, audioPath string) (*Material, error)
 // Options は NewGame の入力。
 type Options struct {
 	Loader  Loader
-	Init    StateInit
+	Init    editor.StateInit
 	OutPath string // 書き出し先（-out）。空なら音楽ファイルと同じフォルダ
 }
 
@@ -51,9 +52,9 @@ type loadResult struct {
 	err error
 }
 
-// Game は ebiten.Game を実装する。状態遷移は State に任せ、描画・入力の薄い層に徹する。
+// Game は ebiten.Game を実装する。状態遷移は editor.State に任せ、描画・入力の薄い層に徹する。
 type Game struct {
-	state  State
+	state  editor.State
 	loader Loader
 	result chan loadResult // 読み込み中だけ結果を待つ
 
@@ -68,7 +69,7 @@ type Game struct {
 	rend *renderer
 
 	outPath   string
-	flow      ExportFlow
+	flow      editor.ExportFlow
 	job       *exportJob // 書き出し中だけ
 	exportMsg string     // 書き出しの結果（成功・失敗）
 }
@@ -79,13 +80,13 @@ func NewGame(opts Options) (*Game, error) {
 		return nil, errors.New("Loader が必要です")
 	}
 	g := &Game{
-		state:   NewState(opts.Init),
+		state:   editor.NewState(opts.Init),
 		loader:  opts.Loader,
 		result:  make(chan loadResult, 1),
 		rend:    newRenderer(),
 		outPath: opts.OutPath,
 	}
-	if g.state.Phase() == PhaseLoading {
+	if g.state.Phase() == editor.PhaseLoading {
 		g.startLoad()
 	}
 	return g, nil
@@ -126,7 +127,7 @@ func (g *Game) togglePlay() error {
 }
 
 func (g *Game) seekBy(delta time.Duration) error {
-	target, atEnd := SeekTarget(g.position(), delta, g.mat.Duration)
+	target, atEnd := editor.SeekTarget(g.position(), delta, g.mat.Duration)
 	if err := g.mat.Player.SetPosition(target); err != nil {
 		return fmt.Errorf("再生位置を移動できません: %w", err)
 	}
@@ -146,7 +147,7 @@ func (g *Game) rebuildTimeline() {
 		ImageCount: len(g.mat.Images), BeatsPerSwitch: g.state.BeatsPerSwitch(),
 	})
 	if err != nil {
-		g.state.LoadFailed(ProblemLoadFailed, fmt.Sprintf("タイムラインの作成に失敗: %v", err))
+		g.state.LoadFailed(editor.ProblemLoadFailed, fmt.Sprintf("タイムラインの作成に失敗: %v", err))
 		log.Print(g.state.Problem().Detail)
 		g.releaseMaterial()
 		return
@@ -170,16 +171,16 @@ func (g *Game) releaseMaterial() {
 
 // pollLoad は読み込みの完了を待たずに確認し、終わっていれば結果を反映する。
 func (g *Game) pollLoad() {
-	if g.state.Phase() != PhaseLoading {
+	if g.state.Phase() != editor.PhaseLoading {
 		return
 	}
 	select {
 	case r := <-g.result:
 		g.releaseMaterial()
 		if r.err != nil {
-			kind := ProblemLoadFailed
+			kind := editor.ProblemLoadFailed
 			if errors.Is(r.err, media.ErrNoImages) {
-				kind = ProblemNoImages
+				kind = editor.ProblemNoImages
 			}
 			g.state.LoadFailed(kind, r.err.Error())
 			log.Print(r.err)
@@ -210,18 +211,18 @@ func (g *Game) handleDrops() {
 	if err != nil || len(ents) == 0 {
 		return
 	}
-	items := make([]DropItem, 0, len(ents))
+	items := make([]editor.DropItem, 0, len(ents))
 	for _, e := range ents {
 		path := e.Name()
 		if a, ok := e.(ebiten.AbsPather); ok {
 			path = a.AbsPath()
 		}
-		items = append(items, DropItem{Kind: ClassifyDrop(path, e.IsDir()), Path: path})
+		items = append(items, editor.DropItem{Kind: editor.ClassifyDrop(path, e.IsDir()), Path: path})
 	}
 	if g.state.Drop(items...) {
 		g.startLoad()
 	}
-	if p := g.state.Problem(); p.Kind == ProblemUnsupportedFile {
+	if p := g.state.Problem(); p.Kind == editor.ProblemUnsupportedFile {
 		log.Printf("対応していないファイル: %s", p.Detail)
 	}
 }
@@ -233,9 +234,9 @@ func (g *Game) handleSettingsKeys() {
 		g.state.ToggleMode()
 		changed = true
 	}
-	step := BPMStep
+	step := editor.BPMStep
 	if ebiten.IsKeyPressed(ebiten.KeyShiftLeft) || ebiten.IsKeyPressed(ebiten.KeyShiftRight) {
-		step = BPMFineStep
+		step = editor.BPMFineStep
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyArrowUp) && g.state.AdjustBPM(step) {
 		changed = true
@@ -266,7 +267,7 @@ func (g *Game) Update() error {
 		g.handleDrops()
 	}
 	g.pollLoad()
-	if g.state.Phase() == PhasePreview {
+	if g.state.Phase() == editor.PhasePreview {
 		if err := g.updatePreview(); err != nil {
 			return err
 		}
@@ -293,12 +294,12 @@ func (g *Game) updatePreview() error {
 		}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyArrowLeft) {
-		if err := g.seekBy(-SeekStep); err != nil {
+		if err := g.seekBy(-editor.SeekStep); err != nil {
 			return err
 		}
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyArrowRight) {
-		if err := g.seekBy(SeekStep); err != nil {
+		if err := g.seekBy(editor.SeekStep); err != nil {
 			return err
 		}
 	}
@@ -317,21 +318,21 @@ func (g *Game) updatePreview() error {
 // Draw は状態に応じた画面を描く。プレビューでは再生位置に応じた画像とエフェクトを描く。
 // 毎フレームのデコードや確保は行わない。
 func (g *Game) Draw(screen *ebiten.Image) {
-	if g.state.Phase() != PhasePreview || g.mat == nil {
+	if g.state.Phase() != editor.PhasePreview || g.mat == nil {
 		screen.Fill(color.Black)
 		ebitenutil.DebugPrint(screen, ScreenText(&g.state))
 		return
 	}
 	pos := g.position()
 	bpm, offset := g.state.Params()
-	f, err := FrameAt(g.tl, bpm, offset, g.mat.Duration, pos)
+	f, err := editor.FrameAt(g.tl, bpm, offset, g.mat.Duration, pos)
 	if err != nil {
 		screen.Fill(color.Black)
 		ebitenutil.DebugPrint(screen, err.Error())
 		return
 	}
 	g.rend.draw(screen, g.mat.Images[f.ImageIndex], f.Effect)
-	text := HUDText(pos, bpm, f.Beat) + "\n" + g.footer
+	text := editor.HUDText(pos, bpm, f.Beat) + "\n" + g.footer
 	if g.exportMsg != "" {
 		text += "\n" + g.exportMsg
 	}

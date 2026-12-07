@@ -5,6 +5,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/o-ga09/mad-maker/internal/editor"
 	"github.com/o-ga09/mad-maker/internal/effect"
 )
 
@@ -27,7 +28,7 @@ func (r *renderer) draw(dst, img *ebiten.Image, e effect.State) {
 	db, ib := dst.Bounds(), img.Bounds()
 	dw, dh := float64(db.Dx()), float64(db.Dy())
 	iw, ih := float64(ib.Dx()), float64(ib.Dy())
-	tr := ImageTransform(iw, ih, FitRect(iw, ih, dw, dh), e.Zoom, e.ShakeX, e.ShakeY)
+	tr := editor.ImageTransform(iw, ih, editor.FitRect(iw, ih, dw, dh), e.Zoom, e.ShakeX, e.ShakeY)
 	r.op.GeoM.Reset()
 	r.op.GeoM.Scale(tr.ScaleX, tr.ScaleY)
 	r.op.GeoM.Translate(tr.TX, tr.TY)
