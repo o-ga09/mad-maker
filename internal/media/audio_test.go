@@ -236,42 +236,6 @@ func TestNewPlayer(t *testing.T) {
 	}
 }
 
-func TestPCM(t *testing.T) {
-	stereo := &Audio{SampleRate: 44100, Channels: 2, Samples: []float32{0.5, -0.5, 0.25, 0}}
-	pcm := stereo.PCM(44100)
-	if len(pcm) != 2*4 {
-		t.Fatalf("len = %d, want 8", len(pcm))
-	}
-	if l := pcm16(t, pcm[0:]); l != 16384 {
-		t.Errorf("L = %d, want 16384", l)
-	}
-	if r := pcm16(t, pcm[2:]); r != -16384 {
-		t.Errorf("R = %d, want -16384", r)
-	}
-	mono := &Audio{SampleRate: 22050, Channels: 1, Samples: []float32{0, 0.5, 0.5, 0}}
-	up := mono.PCM(44100)
-	if len(up) != 8*4 {
-		t.Fatalf("len = %d, want %d（2 倍に変換）", len(up), 8*4)
-	}
-	if l, r := binary.LittleEndian.Uint16(up[8:]), binary.LittleEndian.Uint16(up[10:]); l != r {
-		t.Errorf("モノラルは左右が同じ: %d %d", l, r)
-	}
-	// 2 倍に補間したので、元の隣り合う 2 サンプルの中間（0 と 0.5 の間 = 0.25）が入る。
-	if mid := pcm16(t, up[4:]); mid != 8192 {
-		t.Errorf("補間値 = %d, want 8192", mid)
-	}
-}
-
-// pcm16 は b の先頭 2 バイトを 16bit リトルエンディアンの値として読む。
-func pcm16(t *testing.T, b []byte) int16 {
-	t.Helper()
-	var v int16
-	if err := binary.Read(bytes.NewReader(b[:2]), binary.LittleEndian, &v); err != nil {
-		t.Fatal(err)
-	}
-	return v
-}
-
 // testdata/silence.mp3 は、MPEG-1 Layer III・44100Hz・モノラルの無音フレーム 20 個（417 バイト × 20、約 8KB）。
 // 外部のファイルではなく、フレームのヘッダーと 0 のデータを並べて作った（エンコーダーは使っていない）。
 // 1 フレームは 1152 サンプルなので、長さは 20 × 1152 / 44100 秒。

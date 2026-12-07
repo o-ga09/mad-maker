@@ -7,7 +7,7 @@
 
 - mad-maker：画像と音楽を入れると、ビートに合わせて切り替わる MAD 動画を作るアプリ
 - MVP：Go + MyGo（`github.com/egoist/mygo`）のデスクトップアプリ。方針は `docs/adr/0002-ui-mygo.md`、画面デザインは `docs/design/README.md`
-- 移行中：現行の UI は Ebitengine（`internal/app`）のままで、MyGo への移行は #35〜#48 で進める。`internal/app` は移行完了後（#45）に削除するまで残す。上の記述は移行後の目標
+- UI は MyGo（Ebitengine 版は #45 で削除済み）。CI のワークフローには Ebitengine 用の依存パッケージ（X11 / OpenGL / ALSA）のインストールが残っているが、MyGo のテストには不要なはずで、整理は CI の Issue（#46）で行う
 - 次の段階：WebAssembly でブラウザ版
 - ライセンス：All Rights Reserved（外部コードの貼り付け・ライセンス不明なアセットの追加は禁止）
 
@@ -37,7 +37,7 @@ CI では次のセキュリティ検査も走る（`.github/workflows/security.y
 
 - Go の標準的なスタイル（Effective Go / Go Code Review Comments）に従う。
 - エラーは握りつぶさない。`fmt.Errorf("...: %w", err)` で文脈を付けて返す。
-- 描画・音声などの MyGo 依存は `internal/ui` に閉じ込め、ビート検出・タイムライン計算・画面の状態遷移などのロジックは MyGo 抜きでテストできるようにする（ADR 0002）。移行が終わるまでは現行の `internal/app`（Ebitengine）に MyGo の依存を入れない。MyGo の画面は `internal/ui` に新規で書く。
+- 描画・音声などの MyGo 依存は `internal/ui` に閉じ込め、ビート検出・タイムライン計算・画面の状態遷移などのロジックは MyGo 抜きでテストできるようにする（ADR 0002）。Ebitengine は使わない（依存に追加しない。`go list -deps ./... | grep ebiten` で残る `github.com/ebitengine/purego` は MyGo 自身の依存で、Ebitengine 本体ではないので除く）。
 - テストはテーブル駆動を基本とする。振る舞いを追加・変更するときは、先に失敗するテストを書く（TDD）。
 - 1 PR = 1 Issue。Issue の「対象範囲」に書かれていないファイルは変更しない。
 

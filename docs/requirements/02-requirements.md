@@ -32,7 +32,7 @@
 
 ## 制約
 
-- 言語・フレームワーク：Go + MyGo（`github.com/egoist/mygo`、v1.0.0-beta.2 を固定。[ADR 0002](../adr/0002-ui-mygo.md)）。MyGo は 1.0 の前で API が変わりうるため、更新は別 Issue で行う。移行が完了するまでは `internal/app` の Ebitengine 版が動く状態を保つ。
+- 言語・フレームワーク：Go + MyGo（`github.com/egoist/mygo`、v1.0.0-beta.2 を固定。[ADR 0002](../adr/0002-ui-mygo.md)）。MyGo は 1.0 の前で API が変わりうるため、更新は別 Issue で行う。Ebitengine 版は #45 で削除した（`go.mod` に Ebitengine 本体は無い。`github.com/ebitengine/purego` は MyGo の依存なので除く）。
 - ライセンス：All Rights Reserved。外部コードの貼り付け、ライセンス不明なアセットの追加はしない。テスト用の素材ファイルはコミットせず、テスト内で生成する。
 - 開発プロセス：CLAUDE.md の規約・完了の定義・安全ルールに従う。
 

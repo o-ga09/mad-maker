@@ -1,11 +1,9 @@
 package media
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,12 +11,6 @@ import (
 
 	"github.com/egoist/mygo/audio"
 	_ "github.com/egoist/mygo/audio/mp3" // .mp3 のデコーダーを登録する（WAV は audio に組み込み）
-)
-
-// Ebitengine 版のアプリ（internal/app）が audio.Context に使うレート。PCM の変換先。
-const (
-	SampleRate44100 = 44100
-	SampleRate48000 = 48000
 )
 
 // maxChannels は保持するチャンネル数。MyGo の再生は先頭の 2 チャンネル（ステレオ）までを扱う。
@@ -137,36 +129,4 @@ func (a *Audio) MonoSamples() []float32 {
 // 返した Player はサンプルを書き換えない。Audio のサンプルを変更しないこと。
 func (a *Audio) NewPlayer() *audio.Player {
 	return audio.NewSound(a.SampleRate, a.Channels, a.Samples).NewPlayer()
-}
-
-// PCM は 16bit リトルエンディアンのステレオに変換して返す。rate が元のレートと違うときは線形補間で変換する。
-// MyGo の再生は PCM を使わない。Ebitengine 版のアプリ（audio.Context.NewPlayerFromBytes）が移行中だけ使う。
-func (a *Audio) PCM(rate int) []byte {
-	frames := a.Frames()
-	outFrames := frames
-	if rate != a.SampleRate {
-		outFrames = int(int64(frames) * int64(rate) / int64(a.SampleRate))
-	}
-	out := make([]byte, outFrames*4)
-	for i := 0; i < outFrames; i++ {
-		pos := float64(i)
-		if rate != a.SampleRate {
-			pos = float64(i) * float64(a.SampleRate) / float64(rate)
-		}
-		i0 := int(pos)
-		i1 := min(i0+1, frames-1)
-		frac := float32(pos - float64(i0))
-		for c := 0; c < 2; c++ {
-			sc := min(c, a.Channels-1)
-			v0, v1 := a.Samples[i0*a.Channels+sc], a.Samples[i1*a.Channels+sc]
-			putPCM16(out[i*4+c*2:], v0+(v1-v0)*frac)
-		}
-	}
-	return out
-}
-
-// putPCM16 は v（-1〜1）を 16bit リトルエンディアンで dst に書く。
-func putPCM16(dst []byte, v float32) {
-	n := int32(math.Round(float64(min(max(v, -1), 1)) * 32767))
-	binary.LittleEndian.PutUint16(dst, uint16(n&0xffff))
 }

@@ -32,6 +32,7 @@ const (
 	confirmTitle       = "上書きしますか？"
 	confirmCancel      = "キャンセル"
 	confirmOverwrite   = "上書きして書き出す"
+	confirmLossNote    = "上書きすると元のファイルは置き換わります。書き出しをキャンセルしたり失敗したりすると、元のファイルも失われます。"
 	confirmKeys        = "N / Esc：キャンセル　·　Y / Enter：上書き"
 	exportCancelNote   = "キャンセルすると、途中のファイルは削除されます。"
 	exportFormatText   = "mp4（H.264 + AAC）"
@@ -309,6 +310,7 @@ func (m *model) confirmDialog() {
 				ui.Text(confirmTitle).Label("confirm-title").Style(dialogTitle)
 			})
 			ui.Text(filepath.Base(m.exportDest)).Label("confirm-file").Style(infoValue)
+			ui.Text(confirmLossNote).Label("confirm-loss-note").Style(dialogMuted)
 			ui.Text(confirmKeys).Label("confirm-keys").Style(dialogMuted)
 			ui.Row().Style(buttonRow).Children(func() {
 				dialogButton(confirmCancel, false, func() { m.answerExport(false) })
