@@ -2,6 +2,7 @@
 
 - ステータス：提案（オーナーのレビュー待ち）。ただし、ライセンスの論点（GPL コアの可否・公開の可否）は 2026-12-02 にオーナーが決定済み（3 章の「ライセンスの決定」）
 - 日付：2026-12-02
+- 注記（2026-12-07）：UI は [ADR 0002](0002-ui-mygo.md) で Ebitengine から MyGo に置き換わった（Ebitengine 版は #45 で削除）。**以下の Ebitengine 前提の記述（背景の `audio.NewContext`・`NewPlayerFromBytes`、1 章の #5・#6、2 章の A「Ebitengine の `DroppedFiles`」、3 章末尾の canvas / `captureStream` と Ebitengine の `audio`、5 章の wasm の大きさ）は、調査時点のもので、現在は無効**。置き換わる内容は ADR 0002 の 4 章。素材の読み込み・書き出し・ライセンスの論点は有効
 - 関連：Issue #11、#10（MVP の完成）
 
 このドキュメントは調査と方針決めだけを扱う。実装は、方針が決まったあとに別の Issue で行う。

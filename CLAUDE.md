@@ -7,7 +7,7 @@
 
 - mad-maker：画像と音楽を入れると、ビートに合わせて切り替わる MAD 動画を作るアプリ
 - MVP：Go + MyGo（`github.com/egoist/mygo`）のデスクトップアプリ。方針は `docs/adr/0002-ui-mygo.md`、画面デザインは `docs/design/README.md`
-- UI は MyGo（Ebitengine 版は #45 で削除済み）。CI のワークフローには Ebitengine 用の依存パッケージ（X11 / OpenGL / ALSA）のインストールが残っているが、MyGo のテストには不要なはずで、整理は CI の Issue（#46）で行う
+- UI は MyGo（[ADR 0002](docs/adr/0002-ui-mygo.md)、採用済み）。使い方は [README.md](README.md)、配布物の作り方は [docs/release.md](docs/release.md)
 - 次の段階：WebAssembly でブラウザ版
 - ライセンス：All Rights Reserved（外部コードの貼り付け・ライセンス不明なアセットの追加は禁止）
 
@@ -16,7 +16,9 @@
 | 目的 | コマンド |
 | --- | --- |
 | ビルド | `go build ./...` |
-| テスト | `go test -race ./...`（現行の Linux CI は `xvfb-run` 経由。MyGo のテスターは xvfb も GPU も要らなかったが、CI の Linux に必要な共有ライブラリと `-race` での動作は未確認。ADR 0002「未検証の事項」。確認できるまで CI は現状のまま） |
+| テスト | `go test -race ./...`（MyGo のテスター `ui.NewTester` はウィンドウも GPU も使わないので、xvfb は要らない。CI も同じ。`-race` は cgo が要るので gcc が必要） |
+| クロスビルド | `CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build ./...`（CI が darwin・windows・linux/arm64 で確かめる） |
+| 配布物 | `go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.2 build`（[docs/release.md](docs/release.md)） |
 | lint（gosec による SAST を含む） | `golangci-lint run` |
 | 脆弱性チェック | `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` |
 | フォーマット | `gofmt -w .`（golangci-lint の formatter でも検査される） |
@@ -56,8 +58,8 @@ CI では次のセキュリティ検査も走る（`.github/workflows/security.y
 - [ ] Issue の完了条件を満たしているか。範囲外の変更が混ざっていないか
 - [ ] テストが振る舞いを検証しているか（実装の写しになっていないか）。境界値・エラー系があるか
 - [ ] エラー処理が適切か（握りつぶし・panic の乱用がないか）
-- [ ] goroutine・チャネルのリークや競合がないか
-- [ ] 毎フレーム実行される処理（`Update` / `Draw`）で不要なメモリ確保・重い計算をしていないか
+- [ ] goroutine・チャネルのリークや競合がないか（読み込み・書き出しの goroutine はキャンセルで戻るか。画面の状態は画面のスレッド（`Context.Post`）だけが触るか）
+- [ ] 毎フレーム実行される処理（`Draw` のコールバック、`ui.OnFrame`、再生中に更新する signal の購読先）で、画像のデコード・変換や不要なメモリ確保・重い計算をしていないか（画像・サムネイル・波形・タイムラインは、読み込み時や設定の変更時に 1 回だけ作る）
 - [ ] 秘密情報・個人情報・絶対パスがコードやログに入っていないか
 - [ ] ライセンス不明なコード・アセットが入っていないか
 - [ ] 依存の追加、CI 設定・リポジトリ設定の変更、大量削除がないか（あれば `needs-human`）
