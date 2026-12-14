@@ -2,7 +2,7 @@ module github.com/o-ga09/mad-maker
 
 go 1.27.3
 
-require github.com/egoist/mygo v1.0.0-beta.2
+require github.com/egoist/mygo v1.0.0-beta.10
 
 require (
 	github.com/ebitengine/purego v0.11.3 // indirect
